@@ -8,7 +8,7 @@ services:
     runtime: node
     region: frankfurt
     plan: free
-    buildCommand: npm install --omit=dev || true
+    buildCommand: npm install --omit=dev && node scripts/build-manual.js
     startCommand: node server.js
     healthCheckPath: /healthz
     autoDeploy: true
@@ -92,4 +92,25 @@ services:
         sync: false
       # Verifica media opzionale: Google Fact Check Tools.
       - key: FACTCHECK_API_KEY
+        sync: false
+      # v1.2 Database opzionale PostgreSQL/MySQL (persistenza utenti/chiavi cifrate).
+      # DATABASE_URL ha precedenza sulla configurazione runtime del back office.
+      - key: DATABASE_URL
+        sync: false
+      - key: ARGUS_DB_TYPE
+        sync: false
+      - key: ARGUS_DB_HOST
+        sync: false
+      - key: ARGUS_DB_PORT
+        sync: false
+      - key: ARGUS_DB_NAME
+        sync: false
+      - key: ARGUS_DB_USER
+        sync: false
+      - key: ARGUS_DB_PASSWORD
+        sync: false
+      - key: ARGUS_DB_SSL
+        sync: false
+      # Chiave cifratura dedicata per chiavi API/secret TOTP nel database.
+      - key: ARGUS_ENCRYPTION_KEY
         sync: false

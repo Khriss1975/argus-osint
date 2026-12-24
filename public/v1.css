@@ -129,3 +129,24 @@ body[data-role="observer"] button:disabled{cursor:not-allowed;opacity:.5}
   .v1-panel input,.v1-panel select,.v1-panel textarea{display:none !important}
   .v1-panel a{color:#111}
 }
+
+/* v1.2 Omni + back office */
+.omni-panel{border-color:rgba(0,212,255,.55)}
+.omni-form{display:flex;gap:.6rem;flex-wrap:wrap}
+.omni-form input{flex:1 1 320px;font-size:1.05rem;padding:.85rem 1rem}
+.omni-results{margin:.4rem 0;padding-left:1.1rem}
+.omni-result{border-top:1px solid rgba(0,212,255,.25);padding:.6rem 0}
+.omni-pre{white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.bo-key,.bo-user{border:1px solid rgba(0,212,255,.25);border-radius:10px;padding:.7rem;margin:.6rem 0}
+.bo-key-head{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.bo-row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+.bo-row input{flex:1 1 220px}
+.bo-create{display:flex;gap:.7rem;flex-wrap:wrap;align-items:end}
+.bo-create label{display:flex;flex-direction:column;gap:.3rem;flex:1 1 180px}
+.bo-create .bo-wide{flex:1 1 100%}
+.bo-warning{border:1px solid rgba(255,180,0,.6);background:rgba(255,180,0,.08);padding:.6rem;border-radius:8px}
+.bo-secret{border:1px solid rgba(255,180,0,.7);padding:.8rem;border-radius:10px;margin:.8rem 0}
+.bo-secret textarea{width:100%}
+.bo-import{cursor:pointer}
+.must-change{z-index:60}
+@media (max-width:640px){.omni-form{flex-direction:column}.omni-form button{width:100%}}

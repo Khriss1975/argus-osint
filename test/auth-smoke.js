@@ -375,7 +375,7 @@ test('sessioni: roundtrip e campi payload', () => {
   assert.strictEqual(payload.role, 'analyst');
   assert.strictEqual(payload.exp - payload.iat, 60000);
   assert.match(payload.n, /^[A-Za-z0-9_-]{8,128}$/);
-  assert.deepStrictEqual(Object.keys(payload).sort(), ['exp', 'iat', 'n', 'role', 'sub']);
+  assert.deepStrictEqual(Object.keys(payload).sort(), ['exp', 'iat', 'mustChangePassword', 'n', 'role', 'sub']);
   // Anche la forma {sub, role} e' accettata.
   assert.strictEqual(verifySession(makeSession({ sub: 'luisa', role: 'observer' }, SESSION_SECRET), SESSION_SECRET).sub, 'luisa');
 });
@@ -496,7 +496,7 @@ test('canAccess: matrice observer/analyst/admin', () => {
     );
   }
   assert.deepStrictEqual([...ROLES], ['admin', 'analyst', 'observer']);
-  assert.deepStrictEqual([...ADMIN_ONLY], ['/api/security/config']);
+  assert.deepStrictEqual([...ADMIN_ONLY], ['/api/security/config', '/api/backoffice']);
 });
 
 // -------------------------------------------------------------- securityStatus

@@ -4,13 +4,13 @@
 
 > Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
 
-Workstation OSINT **lecita e verificabile** v1.0.0 in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+Workstation OSINT **lecita e verificabile** v1.2.0 in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
 ## Avvio locale
 
-Requisiti: Node.js >= 20. Nessuna dipendenza da installare.
+Requisiti: Node.js >= 20. Dipendenze runtime: driver ufficiali `pg` e `mysql2` per il database opzionale (`npm install`).
 
 ```bash
 APP_PASSWORD='scegli-una-password-forte' SESSION_SECRET='segreto-lungo-casuale' npm start
@@ -35,12 +35,15 @@ Variabili ambiente (vedi `.env.example`):
 | `OPENCORPORATES_API_KEY` | Aziende opzionale. GLEIF/TED pubblici; sanzioni UE/OFAC pivot ufficiali. |
 | `OPENSKY_USERNAME` / `OPENSKY_PASSWORD` | Geo opzionale: OpenSky anonimo ha limiti stretti. |
 | `FACTCHECK_API_KEY` | Verifica media opzionale. Wayback CDX pubblico. |
+| `DATABASE_URL` / `ARGUS_DB_*` | Database PostgreSQL/MySQL opzionale per persistenza utenti/chiavi cifrate/audit/casi. Precedenza sul runtime back office. |
+| `ARGUS_ENCRYPTION_KEY` | Chiave cifratura AES-256-GCM dedicata per chiavi API e secret TOTP nel DB/store. |
+| `ARGUS_DATA_DIR` | Store back office cifrato su file (solo self-hosted con disco persistente). |
 
 ## Test
 
 ```bash
 npm run check   # controllo sintassi
-npm test        # smoke test completi v1.0: auth/ruoli/TOTP, connettori v1 con mock, API, deep/dark, webcam, intreccio, IDS/IPS, esposizione, social/correlazione, proxy IA e Tor mock
+npm test        # smoke test completi v1.2 (manuale PDF, back office, Omni, database mock) + v1.0: auth/ruoli/TOTP, connettori v1 con mock, API, deep/dark, webcam, intreccio, IDS/IPS, esposizione, social/correlazione, proxy IA e Tor mock
 ```
 
 ## Deploy su Render (Free, nessuna carta)
@@ -227,3 +230,22 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 - Entity resolution assistita con cluster omonimi e conferma umana.
 - Database persistente e monitoraggio continuo solo con piano a pagamento o self-hosted (Render Free resta locale/on-demand).
 - TOTP per-utente con store utenti vero, se ARGUS verrà condiviso oltre il singolo amministratore.
+
+
+## ARGUS v1.2.0 — manuale PDF, barra Omni, back office e database
+
+### Manuale PDF
+Bottone **Scarica manuale PDF** in topbar, barra Omni e back office. Il PDF (9 pagine A4, testo selezionabile) viene generato in build da `docs/manuale.md` con `node scripts/build-manual.js` (incluso nel buildCommand Render; localmente `npm run build-manual`), senza dipendenze di generazione. Download protetto da login: `GET /api/manual.pdf`.
+
+### Barra Omni
+Input in linguaggio naturale in cima alla dashboard. Parser locale deterministico per comandi frequenti italiani (`cerca example.com`, `webcam vicino a Roma`, `crea caso ...`, `apri back office`, `scarica manuale`); per richieste libere l'IA locale configurata propone un piano JSON validato contro un'allowlist chiusa di azioni. Niente codice arbitrario, shell, SQL libero o fetch arbitrari. Azioni mutative/sensibili solo dopo conferma esplicita; ruoli rispettati; audit senza segreti; cronologia locale senza comandi contenenti segreti.
+
+### Back office (solo admin)
+- **Chiavi API**: catalogo completo con scopo, costo indicativo, link ufficiale, stato/origine/maschera; salva/elimina/test. Valori runtime attivi subito, precedenza su env, mai riesposti.
+- **Utenti**: creazione con password iniziale forte e cambio obbligatorio al primo accesso, ruoli admin/analyst/observer, disabilita/riabilita, reset con temporanea mostrata una volta, eliminazione, 2FA TOTP per-utente con verifica prima dell'attivazione. Protezione ultimo admin e auto-blocco; revoca sessioni a ogni modifica sensibile. Utenti env in sola lettura.
+- **Database PostgreSQL/MySQL**: campi o connection string, test, salva e collega, inizializza schema, disconnetti/elimina config. Driver ufficiali `pg`/`mysql2`, query parametrizzate, schema versionato (metadati, chiavi cifrate, utenti, audit, casi), chiavi/secret cifrati AES-256-GCM (`ARGUS_ENCRYPTION_KEY` dedicata consigliata). Precedenza env `DATABASE_URL`/`ARGUS_DB_*` sul runtime. Host metadata cloud bloccati; DB locale/LAN è scelta consapevole dell'admin; SSL `require` verifica il certificato.
+- **Persistenza onesta**: senza database e senza disco, su Render Free chiavi/utenti runtime vivono in memoria e si perdono al riavvio. Alternative permanenti: database esterno (es. provider con piani gratuiti/economici tipo Neon/Supabase/Railway, condizioni da verificare) oppure export configurazione da incollare in Render Environment (contiene segreti, solo hash per gli utenti). Import configurazione validato. Mutazioni back office protette da CSRF legato alla sessione e rate limit; audit senza valori.
+
+### Changelog
+#### v1.2.0 (24/12/2026)
+Manuale PDF scaricabile, barra Omni con parser locale + piano IA locale a allowlist e conferme, back office admin completo (chiavi API runtime, utenti con cambio password obbligatorio e 2FA per-utente, database PostgreSQL/MySQL con persistenza cifrata, export/import per Render), ricontrollo sicurezza authz/CSRF/segreti.

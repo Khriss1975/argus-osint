@@ -15,6 +15,9 @@ const net = require('node:net');
 const tls = require('node:tls');
 const authLib = require('./lib/auth');
 const v1 = require('./lib/v1-connectors');
+const backofficeLib = require('./lib/backoffice');
+const omniLib = require('./lib/omni');
+const databaseLib = require('./lib/database');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -22,16 +25,20 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '1.0.0';
-const USER_AGENT = 'ARGUS-OSINT/1.0 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
+const VERSION = '1.2.0';
+const USER_AGENT = 'ARGUS-OSINT/1.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
-const LOCAL_AI_BASE_URL = (process.env.LOCAL_AI_BASE_URL || '').replace(/\/+$/, '');
-const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || '';
-const LOCAL_AI_API_KEY = process.env.LOCAL_AI_API_KEY || '';
+/* Configurazione runtime back office (precedenza su env, vedi lib/backoffice.js).
+   Lo store viene creato dopo EFFECTIVE_SESSION_SECRET; cfg() lo legge a runtime. */
+let backoffice = null;
+function cfg(name) { return backoffice ? backoffice.getConfig(name) : (process.env[name] || ''); }
+const LOCAL_AI_BASE_URL = () => cfg('LOCAL_AI_BASE_URL').replace(/\/+$/, '');
+const LOCAL_AI_MODEL = () => cfg('LOCAL_AI_MODEL');
+const LOCAL_AI_API_KEY = () => cfg('LOCAL_AI_API_KEY');
 const ENABLE_DARKWEB = process.env.ENABLE_DARKWEB === 'true';
 const TOR_SOCKS_PROXY = process.env.TOR_SOCKS_PROXY || '';
-const OPENALEX_API_KEY = process.env.OPENALEX_API_KEY || '';
-const HIBP_API_KEY = process.env.HIBP_API_KEY || '';
+const OPENALEX_API_KEY = () => cfg('OPENALEX_API_KEY');
+const HIBP_API_KEY = () => cfg('HIBP_API_KEY');
 /* Override base URL solo per test/self-hosted: HTTPS o loopback, mai arbitrario da client. */
 function safeServiceBase(raw, fallback) {
   const v = String(raw || '').trim().replace(/\/+$/, '');
@@ -58,6 +65,55 @@ const fromB64url = (s) => Buffer.from(String(s), 'base64url').toString('utf8');
 const EFFECTIVE_SESSION_SECRET = String(SESSION_SECRET || '').length >= 16
   ? String(SESSION_SECRET)
   : crypto.createHash('sha256').update(String(SESSION_SECRET || APP_PASSWORD || 'argus-local-session')).digest('hex');
+backoffice = backofficeLib.createBackoffice({
+  env: process.env, secret: EFFECTIVE_SESSION_SECRET,
+  dataDir: process.env.ARGUS_DATA_DIR ? String(process.env.ARGUS_DATA_DIR) : null,
+});
+if (typeof v1.setKeyProvider === 'function') v1.setKeyProvider((name) => backoffice.getConfig(name));
+const DB_ENCRYPTION_SECRET = process.env.ARGUS_ENCRYPTION_KEY || EFFECTIVE_SESSION_SECRET;
+const database = databaseLib.createDatabase({ secret: DB_ENCRYPTION_SECRET });
+let databaseState = { connected: false, config: null, lastError: null, origin: null };
+let dbSyncTimer = null;
+function effectiveDbConfig() {
+  const envCfg = databaseLib.configFromEnv(process.env);
+  if (envCfg) return envCfg;
+  const saved = backoffice.getSetting('dbConfig');
+  return saved ? { ...saved, origin: 'backoffice' } : null;
+}
+async function syncDatabaseSnapshot() {
+  if (!database.status().connected) return;
+  try {
+    await database.saveSnapshot(backoffice.snapshot());
+    databaseState = { ...database.status(), origin: effectiveDbConfig()?.origin || null };
+  } catch (err) {
+    databaseState = { ...database.status(), lastError: databaseLib.sanitizeDbError(err), origin: effectiveDbConfig()?.origin || null };
+    console.warn('[ARGUS db] sync fallita:', databaseState.lastError);
+  }
+}
+function scheduleDbSync() {
+  if (!database.status().connected) return;
+  clearTimeout(dbSyncTimer);
+  dbSyncTimer = setTimeout(() => { syncDatabaseSnapshot(); }, 400);
+}
+backoffice.onChange(scheduleDbSync);
+async function initDatabaseFromConfig() {
+  const cfg = effectiveDbConfig();
+  if (!cfg) { databaseState = { connected: false, config: null, lastError: null, origin: null }; return databaseState; }
+  try {
+    await database.connect(cfg);
+    await database.initSchema();
+    const snap = await database.loadSnapshot();
+    backoffice.restoreSnapshot(snap, 'database');
+    await database.saveSnapshot(backoffice.snapshot());
+    databaseState = { ...database.status(), origin: cfg.origin };
+  } catch (err) {
+    databaseState = { connected: false, config: databaseLib.publicDbConfig(cfg), lastError: databaseLib.sanitizeDbError(err), origin: cfg.origin };
+    console.warn('[ARGUS db] collegamento fallito:', databaseState.lastError);
+  }
+  return databaseState;
+}
+initDatabaseFromConfig().catch(() => {});
+const PROCESS_STARTED_AT = nowIso();
 const totpReplayGuard = authLib.createTotpReplayGuard();
 const sessionRevocations = authLib.createSessionRevocations();
 const accessAudit = [];
@@ -70,12 +126,52 @@ function recordAccess(event, user, ip) {
   });
   if (accessAudit.length > 100) accessAudit.length = 100;
 }
+const issuedSessions = new Map(); // username -> Set(n)
 function makeSession(user) {
-  return authLib.makeSession(user, EFFECTIVE_SESSION_SECRET, SESSION_TTL_MS);
+  const token = authLib.makeSession(user, EFFECTIVE_SESSION_SECRET, SESSION_TTL_MS,
+    { mustChangePassword: Boolean(user && user.mustChangePassword) });
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
+    if (!issuedSessions.has(user.username)) issuedSessions.set(user.username, new Set());
+    issuedSessions.get(user.username).add(payload.n);
+  } catch { /* tracking best effort */ }
+  return token;
+}
+function revokeUserSessions(username, exceptN = null) {
+  const set = issuedSessions.get(username);
+  if (!set) return 0;
+  let n = 0;
+  for (const jti of [...set]) {
+    if (jti === exceptN) continue;
+    sessionRevocations.add(jti); set.delete(jti); n += 1;
+  }
+  return n;
+}
+function csrfTokenFor(sessionPayload) {
+  if (!sessionPayload || !sessionPayload.n) return null;
+  return crypto.createHmac('sha256', EFFECTIVE_SESSION_SECRET)
+    .update(`csrf:${sessionPayload.n}`).digest('base64url');
+}
+function sessionPayload(req) {
+  return authLib.verifySession(parseCookies(req).osint_session, EFFECTIVE_SESSION_SECRET, { revocations: sessionRevocations });
 }
 function sessionUser(req) {
-  const payload = authLib.verifySession(parseCookies(req).osint_session, EFFECTIVE_SESSION_SECRET, { revocations: sessionRevocations });
-  return payload ? { username: payload.sub, role: payload.role, expiresAt: new Date(payload.exp).toISOString() } : null;
+  const payload = sessionPayload(req);
+  if (!payload) return null;
+  const runtime = backoffice ? backoffice.runtimeUser(payload.sub) : null;
+  if (runtime) {
+    if (runtime.disabled) return null;
+    return {
+      username: payload.sub, role: runtime.role,
+      mustChangePassword: Boolean(runtime.mustChangePassword),
+      expiresAt: new Date(payload.exp).toISOString(),
+    };
+  }
+  return {
+    username: payload.sub, role: payload.role,
+    mustChangePassword: Boolean(payload.mustChangePassword),
+    expiresAt: new Date(payload.exp).toISOString(),
+  };
 }
 function isAuthed(req) {
   return Boolean(sessionUser(req));
@@ -603,7 +699,7 @@ function mapOpenAlexWorks(works) {
   }));
 }
 async function openAlexSearch(query) {
-  const key = OPENALEX_API_KEY ? `&api_key=${enc(OPENALEX_API_KEY)}` : '';
+  const key = OPENALEX_API_KEY() ? `&api_key=${enc(OPENALEX_API_KEY())}` : '';
   const data = await cachedJson(`https://api.openalex.org/works?search=${enc(query)}&per-page=6${key}`, { timeoutMs: 15000 });
   return mapOpenAlexWorks(data && data.results);
 }
@@ -845,10 +941,10 @@ function normalizeAiBaseUrl(raw) {
   return value;
 }
 function aiProxyConfigured() {
-  return Boolean(normalizeAiBaseUrl(LOCAL_AI_BASE_URL));
+  return Boolean(normalizeAiBaseUrl(LOCAL_AI_BASE_URL()));
 }
 async function aiProxyFetch(pathname, { method = 'GET', body = null, timeoutMs = 120000 } = {}) {
-  const base = normalizeAiBaseUrl(LOCAL_AI_BASE_URL);
+  const base = normalizeAiBaseUrl(LOCAL_AI_BASE_URL());
   if (!base) throw new Error('Proxy IA locale non configurato: imposta LOCAL_AI_BASE_URL sul server oppure usa la modalita\' browser-diretta.');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -857,7 +953,7 @@ async function aiProxyFetch(pathname, { method = 'GET', body = null, timeoutMs =
       method, signal: ctrl.signal, redirect: 'manual',
       headers: {
         'Content-Type': 'application/json',
-        ...(LOCAL_AI_API_KEY ? { Authorization: `Bearer ${LOCAL_AI_API_KEY}` } : {}),
+        ...(LOCAL_AI_API_KEY() ? { Authorization: `Bearer ${LOCAL_AI_API_KEY()}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -888,20 +984,20 @@ function validateAiChatBody(body) {
     ? Math.min(1.5, Math.max(0, Number(body.temperature))) : 0.3;
   const maxTokens = Number.isFinite(Number(body.max_tokens))
     ? Math.min(4096, Math.max(64, Math.round(Number(body.max_tokens)))) : 1200;
-  const model = String(body.model || LOCAL_AI_MODEL || '').trim().slice(0, 300);
+  const model = String(body.model || LOCAL_AI_MODEL() || '').trim().slice(0, 300);
   return { messages: clean, temperature, max_tokens: maxTokens, ...(model ? { model } : {}) };
 }
 function systemConfig() {
   return {
-    localAiProxy: { configured: aiProxyConfigured(), model: LOCAL_AI_MODEL || null },
+    localAiProxy: { configured: aiProxyConfigured(), model: LOCAL_AI_MODEL() || null },
     darkweb: { enabled: ENABLE_DARKWEB, torConfigured: Boolean(parseTorProxy()) },
-    webcams: { windyConfigured: Boolean(WINDY_WEBCAMS_API_KEY), catalogSize: WEBCAM_CATALOG.length },
+    webcams: { windyConfigured: Boolean(WINDY_WEBCAMS_API_KEY()), catalogSize: WEBCAM_CATALOG.length },
     ipDefense: {
-      abuseIpDbConfigured: Boolean(ABUSEIPDB_API_KEY),
-      greyNoiseConfigured: Boolean(GREYNOISE_API_KEY),
+      abuseIpDbConfigured: Boolean(ABUSEIPDB_API_KEY()),
+      greyNoiseConfigured: Boolean(GREYNOISE_API_KEY()),
     },
-    exposure: { hibpConfigured: Boolean(HIBP_API_KEY), passwordCheck: 'k-anonymity' },
-    social: { youtubeConfigured: Boolean(YOUTUBE_API_KEY), githubTokenConfigured: Boolean(GITHUB_TOKEN), apiPlatforms: ['github', 'bluesky', 'mastodon', 'reddit'], pivotPlatforms: SOCIAL_PIVOT_ONLY },
+    exposure: { hibpConfigured: Boolean(HIBP_API_KEY()), passwordCheck: 'k-anonymity' },
+    social: { youtubeConfigured: Boolean(YOUTUBE_API_KEY()), githubTokenConfigured: Boolean(GITHUB_TOKEN()), apiPlatforms: ['github', 'bluesky', 'mastodon', 'reddit'], pivotPlatforms: SOCIAL_PIVOT_ONLY },
     version: VERSION,
     security: authLib.securityStatus(process.env),
     v1: typeof v1.v1ConnectorStatus === 'function' ? v1.v1ConnectorStatus() : {},
@@ -913,9 +1009,9 @@ function systemConfig() {
    Solo webcam pensate per la visione pubblica: servizi ufficiali di
    traffico/meteo/turismo e aggregatori leciti. Mai raccolte di telecamere
    insicure/private, credenziali di default o stream non pubblici. */
-const WINDY_WEBCAMS_API_KEY = process.env.WINDY_WEBCAMS_API_KEY || '';
-const ABUSEIPDB_API_KEY = process.env.ABUSEIPDB_API_KEY || '';
-const GREYNOISE_API_KEY = process.env.GREYNOISE_API_KEY || '';
+const WINDY_WEBCAMS_API_KEY = () => cfg('WINDY_WEBCAMS_API_KEY');
+const ABUSEIPDB_API_KEY = () => cfg('ABUSEIPDB_API_KEY');
+const GREYNOISE_API_KEY = () => cfg('GREYNOISE_API_KEY');
 
 function haversineKm(aLat, aLon, bLat, bLon) {
   const toRad = (d) => (d * Math.PI) / 180;
@@ -1025,7 +1121,7 @@ function mapWindyWebcams(data) {
 }
 
 async function windyWebcams({ lat = null, lon = null, radiusKm = 50, country = '', limit = 24 } = {}) {
-  if (!WINDY_WEBCAMS_API_KEY) {
+  if (!WINDY_WEBCAMS_API_KEY()) {
     return {
       status: 'ready', items: [],
       detail: 'Chiave Windy non configurata: crea una chiave gratuita su api.windy.com/keys e impostala come env WINDY_WEBCAMS_API_KEY su Render (Environment). Catalogo curato e pivot restano disponibili.',
@@ -1043,7 +1139,7 @@ async function windyWebcams({ lat = null, lon = null, radiusKm = 50, country = '
   const cacheKey = `windy:${url}`;
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
-  const data = await fetchJsonHeaders(url, { 'x-windy-api-key': WINDY_WEBCAMS_API_KEY });
+  const data = await fetchJsonHeaders(url, { 'x-windy-api-key': WINDY_WEBCAMS_API_KEY() });
   const out = { status: 'ok', items: mapWindyWebcams(data), detail: 'Anteprime Windy con token a scadenza breve: ricarica per aggiornarle.' };
   cacheSet(cacheKey, out);
   return out;
@@ -1200,19 +1296,19 @@ async function torExitCheck(ip) {
   return text.split(/\s+/).includes(ip);
 }
 async function abuseIpDb(ip) {
-  if (!ABUSEIPDB_API_KEY) return { status: 'ready', detail: 'Chiave AbuseIPDB non configurata (env ABUSEIPDB_API_KEY, gratuita).', data: null };
+  if (!ABUSEIPDB_API_KEY()) return { status: 'ready', detail: 'Chiave AbuseIPDB non configurata (env ABUSEIPDB_API_KEY, gratuita).', data: null };
   const data = await fetchJsonHeaders(
     `https://api.abuseipdb.com/api/v2/check?ipAddress=${enc(ip)}&maxAgeInDays=90`,
-    { Key: ABUSEIPDB_API_KEY },
+    { Key: ABUSEIPDB_API_KEY() },
   );
   return { status: 'ok', detail: 'Segnalazioni community ultimi 90 giorni.', data: data.data || null };
 }
 async function greyNoise(ip) {
-  if (!GREYNOISE_API_KEY) return { status: 'ready', detail: 'Chiave GreyNoise non configurata (env GREYNOISE_API_KEY).', data: null };
+  if (!GREYNOISE_API_KEY()) return { status: 'ready', detail: 'Chiave GreyNoise non configurata (env GREYNOISE_API_KEY).', data: null };
   try {
     const data = await fetchJsonHeaders(
       `https://api.greynoise.io/v3/community/${enc(ip)}`,
-      { key: GREYNOISE_API_KEY },
+      { key: GREYNOISE_API_KEY() },
     );
     return { status: 'ok', detail: 'Osservazioni GreyNoise community.', data };
   } catch (err) {
@@ -1476,7 +1572,7 @@ async function hibpFetch(pathname, { timeoutMs = 15000 } = {}) {
       headers: {
         'User-Agent': 'ARGUS-OSINT (esposizione lecita difensiva)',
         Accept: 'application/json',
-        'hibp-api-key': HIBP_API_KEY,
+        'hibp-api-key': HIBP_API_KEY(),
       },
     });
     const text = await readLimitedText(res);
@@ -1505,7 +1601,7 @@ async function exposureEmail(email) {
       'Assenza da HIBP non prova assenza da ogni violazione: copertura limitata alle fonti HIBP.',
     ],
   };
-  if (!HIBP_API_KEY) {
+  if (!HIBP_API_KEY()) {
     return {
       ...base, status: 'ready', configured: false, breaches: [],
       detail: 'Chiave HIBP non configurata: il controllo email via API richiede un abbonamento HIBP. Imposta env HIBP_API_KEY su Render (Environment) oppure usa i pivot gratuiti qui sotto. Nessun risultato inventato.',
@@ -1683,7 +1779,7 @@ async function exposureDomain(domain) {
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
   const hygieneData = await domainHygiene(clean);
   let hibp;
-  if (!HIBP_API_KEY) {
+  if (!HIBP_API_KEY()) {
     hibp = {
       status: 'ready', configured: false,
       detail: 'Chiave HIBP non configurata: verifica la proprieta del dominio su HIBP (dashboard Domain Search, verifica DNS/email) e imposta env HIBP_API_KEY su Render per l elenco aggregato delle caselle in violazioni note.',
@@ -1782,8 +1878,8 @@ const OPT_OUT_CATALOG = [
    aggiramento login/paywall/CAPTCHA, scraping, riconoscimento facciale,
    doxxing o contatti privati. Username uguale = segnale debole, mai
    identita dedotta. Correlazione != identita ne prova. */
-const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY || '';
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
+const YOUTUBE_API_KEY = () => cfg('YOUTUBE_API_KEY');
+const GITHUB_TOKEN = () => cfg('GITHUB_TOKEN');
 const GITHUB_API_BASE_URL = safeServiceBase(process.env.GITHUB_API_BASE_URL, 'https://api.github.com');
 const BLUESKY_API_BASE_URL = safeServiceBase(process.env.BLUESKY_API_BASE_URL, 'https://public.api.bsky.app');
 const MASTODON_API_BASE_URL = safeServiceBase(process.env.MASTODON_API_BASE_URL, 'https://mastodon.social');
@@ -2075,7 +2171,7 @@ async function socialSearch({ query, mode = 'keyword', platforms = SOCIAL_PLATFO
 
   if (wanted.includes('github')) {
     try {
-      const headers = { Accept: 'application/vnd.github+json', ...(GITHUB_TOKEN ? { Authorization: `Bearer ${GITHUB_TOKEN}` } : {}) };
+      const headers = { Accept: 'application/vnd.github+json', ...(GITHUB_TOKEN() ? { Authorization: `Bearer ${GITHUB_TOKEN()}` } : {}) };
       let cards = [];
       if (cleanMode === 'username' && user) {
         const r = await fetchPublicJson(`${GITHUB_API_BASE_URL}/users/${enc(user)}`, { headers });
@@ -2156,14 +2252,14 @@ async function socialSearch({ query, mode = 'keyword', platforms = SOCIAL_PLATFO
   }
 
   if (wanted.includes('youtube')) {
-    if (!YOUTUBE_API_KEY) {
+    if (!YOUTUBE_API_KEY()) {
       presence.youtube = 'non-verificabile';
       note('youtube', 'ready', 'Chiave YouTube non configurata (env YOUTUBE_API_KEY): pivot di ricerca pubblica.');
       results.push(...socialPivots(q, cleanMode, ['youtube']));
     } else {
       try {
         const r = await fetchPublicJson(
-          `${YOUTUBE_API_BASE_URL}/search?part=snippet&q=${enc(q)}&maxResults=10&type=${cleanMode === 'username' || cleanMode === 'name' ? 'channel' : 'video,channel'}&key=${enc(YOUTUBE_API_KEY)}`);
+          `${YOUTUBE_API_BASE_URL}/search?part=snippet&q=${enc(q)}&maxResults=10&type=${cleanMode === 'username' || cleanMode === 'name' ? 'channel' : 'video,channel'}&key=${enc(YOUTUBE_API_KEY())}`);
         if (r.status !== 200) throw new Error(`YouTube HTTP ${r.status} (quota/chiave?)`);
         const cards = mapYouTubeItems(r.data);
         results.push(...cards);
@@ -2652,6 +2748,262 @@ async function dashboard() {
   return out;
 }
 
+
+/* ---------------- back office + manuale (v1.2) ---------------- */
+const MANUAL_PDF_PATH = path.join(__dirname, 'docs', 'ARGUS-manuale-1.2.pdf');
+function requireCsrf(req, res) {
+  const payload = sessionPayload(req);
+  const expected = csrfTokenFor(payload);
+  const provided = String(req.headers['x-argus-csrf'] || '');
+  if (!expected || !provided || !timingSafeEqualStr(provided, expected)) {
+    sendJson(res, 403, { error: 'Token CSRF mancante o non valido: ricarica la pagina e riprova.' });
+    return false;
+  }
+  return true;
+}
+async function testApiKey(name) {
+  const value = backoffice.getConfig(name);
+  if (!value) return { ok: false, tested: false, detail: 'Chiave non configurata: niente da testare.' };
+  try {
+    if (name === 'GITHUB_TOKEN') {
+      const data = await fetchJsonHeaders(`${GITHUB_API_BASE_URL}/rate_limit`, {
+        Accept: 'application/vnd.github+json', Authorization: `Bearer ${value}`,
+      }, { timeoutMs: 10000 });
+      const core = data && data.resources && data.resources.core;
+      return { ok: true, tested: true, detail: `Token GitHub accettato. Rate limit core: ${core ? `${core.remaining}/${core.limit}` : 'n/d'}.` };
+    }
+    if (name === 'HIBP_API_KEY') {
+      const res = await fetchPublic(`${HIBP_BASE_URL}/subscription/status`, {
+        timeoutMs: 10000,
+        headers: { 'User-Agent': USER_AGENT, 'hibp-api-key': value, Accept: 'application/json' },
+      });
+      const text = await readLimitedText(res);
+      if (!res.ok) return { ok: false, tested: true, detail: `HIBP ha risposto HTTP ${res.status}: chiave non valida o abbonamento non attivo.` };
+      let sub = {};
+      try { sub = JSON.parse(text); } catch { /* ok */ }
+      return { ok: true, tested: true, detail: `Chiave HIBP accettata${sub.SubscriptionName ? ` (abbonamento: ${String(sub.SubscriptionName).slice(0, 60)})` : ''}.` };
+    }
+    return {
+      ok: true, tested: false,
+      detail: 'Formato valido. Test live non eseguito per questo servizio: consumerebbe quota o richiede una ricerca reale; la chiave verra usata dal connettore alla prossima ricerca.',
+    };
+  } catch (err) {
+    return { ok: false, tested: true, detail: `Test fallito: ${String(err.message || err).slice(0, 200)}` };
+  }
+}
+async function handleBackoffice(req, res, pathname, user) {
+  if (apiRateLimited(clientIp(req), 'backoffice', 120, 60 * 1000)) {
+    return sendJson(res, 429, { error: 'Troppe operazioni back office: riprova tra un minuto.' });
+  }
+  if (pathname === '/api/backoffice/state' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      ok: true, ...backoffice.state({ version: VERSION, startedAt: PROCESS_STARTED_AT }),
+      database: {
+        ...databaseState,
+        envPrecedence: Boolean(databaseLib.configFromEnv(process.env)),
+        encryptionKeyConfigured: Boolean(process.env.ARGUS_ENCRYPTION_KEY),
+        note: 'Env DATABASE_URL/ARGUS_DB_* ha precedenza sul runtime back office. Chiavi e secret TOTP cifrati AES-256-GCM nel DB.',
+      },
+    });
+  }
+  if (req.method !== 'POST') return sendJson(res, 404, { error: 'Endpoint back office non trovato.' });
+  if (!requireCsrf(req, res)) return undefined;
+  const body = await readBody(req, 256 * 1024);
+  const actor = user.username;
+  const done = (result, extra = {}) => sendJson(res, result.ok ? 200 : 400,
+    result.ok ? { ok: true, ...result, ...extra } : { error: result.error || 'Operazione rifiutata.' });
+  if (pathname === '/api/backoffice/keys/set') {
+    return done(backoffice.setKey(String(body.name || ''), body.value, actor));
+  }
+  if (pathname === '/api/backoffice/keys/delete') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma eliminazione richiesta.' });
+    return done(backoffice.deleteKey(String(body.name || ''), actor));
+  }
+  if (pathname === '/api/backoffice/keys/test') {
+    const name = String(body.name || '');
+    if (!backofficeLib.KEY_NAMES.has(name)) return sendJson(res, 400, { error: 'Chiave non supportata.' });
+    backoffice.recordAudit('key-test', actor, name);
+    return sendJson(res, 200, { ok: true, name, ...(await testApiKey(name)) });
+  }
+  if (pathname === '/api/backoffice/users/create') {
+    return done(backoffice.createUser(
+      { username: body.username, password: body.password, role: body.role }, actor));
+  }
+  if (pathname === '/api/backoffice/users/update') {
+    const result = backoffice.updateUser(
+      { username: body.username, role: body.role, disabled: body.disabled }, actor);
+    if (result.ok && result.revokeSessions) revokeUserSessions(result.user.username);
+    return done(result);
+  }
+  if (pathname === '/api/backoffice/users/reset-password') {
+    const result = backoffice.resetUserPassword(body.username, actor);
+    if (result.ok) revokeUserSessions(result.username);
+    return done(result);
+  }
+  if (pathname === '/api/backoffice/users/delete') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma eliminazione richiesta.' });
+    const result = backoffice.deleteUser(body.username, actor);
+    if (result.ok) revokeUserSessions(String(body.username || '').trim().toLowerCase());
+    return done(result);
+  }
+  if (pathname === '/api/backoffice/users/totp/setup') {
+    return done(backoffice.totpSetup(body.username, actor));
+  }
+  if (pathname === '/api/backoffice/users/totp/verify') {
+    return done(backoffice.totpVerify(body.username, body.code, actor, totpReplayGuard));
+  }
+  if (pathname === '/api/backoffice/users/totp/disable') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma disattivazione 2FA richiesta.' });
+    const result = backoffice.totpDisable(body.username, actor);
+    if (result.ok) revokeUserSessions(result.username);
+    return done(result);
+  }
+  if (pathname === '/api/backoffice/database/test') {
+    const normalized = databaseLib.normalizeDbConfig(body);
+    if (normalized.error) return sendJson(res, 400, { error: normalized.error });
+    const probe = databaseLib.createDatabase({ secret: DB_ENCRYPTION_SECRET });
+    try {
+      await probe.connect(normalized.config);
+      backoffice.recordAudit('db-test', actor, `${normalized.config.type} ${normalized.config.host}`);
+      return sendJson(res, 200, { ok: true, detail: `Connessione ${normalized.config.type} riuscita a ${normalized.config.host}:${normalized.config.port}/${normalized.config.database}.` });
+    } catch (err) {
+      return sendJson(res, 400, { error: `Connessione fallita: ${databaseLib.sanitizeDbError(err)}` });
+    } finally { await probe.disconnect().catch(() => {}); }
+  }
+  if (pathname === '/api/backoffice/database/save') {
+    const normalized = databaseLib.normalizeDbConfig(body);
+    if (normalized.error) return sendJson(res, 400, { error: normalized.error });
+    backoffice.setSetting('dbConfig', normalized.config, actor);
+    backoffice.recordAudit('db-save', actor, `${normalized.config.type} ${normalized.config.host}`);
+    const stateNow = await initDatabaseFromConfig();
+    return sendJson(res, 200, {
+      ok: true, database: stateNow,
+      detail: stateNow.connected
+        ? 'Database collegato, schema inizializzato, utenti/chiavi sincronizzati.'
+        : `Configurazione salvata ma collegamento fallito: ${stateNow.lastError || 'errore sconosciuto'}. Fallback runtime effimero attivo.`,
+      envPrecedence: Boolean(databaseLib.configFromEnv(process.env)),
+    });
+  }
+  if (pathname === '/api/backoffice/database/init') {
+    if (!database.status().connected) {
+      const stateNow = await initDatabaseFromConfig();
+      if (!stateNow.connected) return sendJson(res, 400, { error: `Database non collegato: ${stateNow.lastError || 'configura prima la connessione'}` });
+    }
+    await database.initSchema();
+    await syncDatabaseSnapshot();
+    backoffice.recordAudit('db-init', actor, database.status().config?.type || '');
+    return sendJson(res, 200, { ok: true, database: databaseState, detail: 'Schema inizializzato e snapshot sincronizzato.' });
+  }
+  if (pathname === '/api/backoffice/database/disconnect') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma disconnessione richiesta.' });
+    await database.disconnect().catch(() => {});
+    const hadRuntime = Boolean(backoffice.getSetting('dbConfig'));
+    if (hadRuntime) backoffice.deleteSetting('dbConfig', actor);
+    backoffice.recordAudit('db-disconnect', actor, hadRuntime ? 'runtime rimossa' : 'solo sessione');
+    databaseState = { connected: false, config: null, lastError: null, origin: null };
+    return sendJson(res, 200, {
+      ok: true,
+      detail: databaseLib.configFromEnv(process.env)
+        ? 'Disconnesso. Attenzione: la configurazione env DATABASE_URL resta attiva e si ricolleghera al riavvio.'
+        : 'Database disconnesso e configurazione runtime eliminata. Torna il fallback effimero.',
+    });
+  }
+  if (pathname === '/api/backoffice/export') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma richiesta: l export contiene segreti.' });
+    return sendJson(res, 200, { ok: true, ...backoffice.exportConfig(actor) });
+  }
+  if (pathname === '/api/backoffice/import') {
+    if (body.confirm !== true) return sendJson(res, 400, { error: 'Conferma import richiesta.' });
+    return done(backoffice.importConfig({ keys: body.keys, users: body.users }, actor));
+  }
+  return sendJson(res, 404, { error: 'Endpoint back office non trovato.' });
+}
+
+
+async function executeOmniPlan(plan, user, req) {
+  const results = [];
+  for (const { action, params } of plan.actions) {
+    try {
+      let data = null;
+      if (action === 'search') data = await runSearch(params.query, params.type || 'auto');
+      else if (action === 'cyber') data = await v1.cyberSearch({ query: params.query, kind: params.kind || 'auto' });
+      else if (action === 'companies') data = await v1.companiesSearch({ query: params.query, kind: params.kind || 'auto' });
+      else if (action === 'geo') data = await v1.geoSearch({ place: params.place, radiusKm: params.radiusKm || 50, lat: null, lon: null });
+      else if (action === 'exposure_email') data = await exposureEmail(params.email);
+      else if (action === 'exposure_domain') data = await exposureDomain(extractDomain(params.domain));
+      else if (action === 'exposure_mentions') data = await exposureMentions(params.term);
+      else if (action === 'social_search') data = await socialSearch({ query: params.query, mode: params.mode || 'keyword' });
+      else if (action === 'defense_ip') data = await analyzeIpDefense(params.ip);
+      else if (action === 'webcams') data = await webcamsSearch({ q: params.query || '', category: '', country: '', lat: null, lon: null, radiusKm: null });
+      else if (action === 'generate_ips_rules') data = generateIpsRules({ ips: [params.ip], action: params.action || 'block' });
+      else if (action === 'backoffice_create_user') {
+        const temp = backofficeLib.generateTempPassword();
+        const created = backoffice.createUser(
+          { username: params.username, password: temp, role: params.role || 'analyst' }, user.username);
+        if (!created.ok) throw new Error(created.error);
+        data = { user: created.user, temporaryPassword: temp, note: 'Password temporanea mostrata una sola volta; cambio obbligatorio al primo accesso.' };
+      } else if (action === 'backoffice_delete_user') {
+        const deleted = backoffice.deleteUser(params.username, user.username);
+        if (!deleted.ok) throw new Error(deleted.error);
+        revokeUserSessions(params.username);
+        data = { deleted: params.username };
+      } else if (action === 'backoffice_delete_key') {
+        const deleted = backoffice.deleteKey(params.name, user.username);
+        if (!deleted.ok) throw new Error(deleted.error);
+        data = { deleted: params.name, fallbackEnv: deleted.fallbackEnv };
+      } else if (action === 'backoffice_set_key') {
+        data = { clientAction: 'open_panel', panel: 'backoffice', note: 'Per sicurezza la chiave si inserisce nel back office, mai nella barra Omni.' };
+      } else {
+        data = { clientAction: action, params };
+      }
+      results.push({ action, ok: true, data });
+    } catch (err) {
+      results.push({ action, ok: false, error: String(err.message || err).slice(0, 300) });
+    }
+  }
+  return results;
+}
+async function handleOmni(req, res, pathname, user) {
+  if (apiRateLimited(clientIp(req), 'omni', 60, 60 * 1000)) {
+    return sendJson(res, 429, { error: 'Troppi comandi Omni: riprova tra un minuto.' });
+  }
+  const body = await readBody(req, 128 * 1024);
+  if (pathname === '/api/omni/plan') {
+    const command = String(body.command || '').trim().slice(0, 500);
+    if (!command) return sendJson(res, 400, { error: 'Comando Omni vuoto.' });
+    const parsed = omniLib.parseCommand(command);
+    if (parsed) {
+      const validated = omniLib.validatePlan(parsed, user.role);
+      if (!validated.ok) return sendJson(res, 403, { error: validated.error });
+      return sendJson(res, 200, { ok: true, source: 'parser-locale', plan: validated.plan });
+    }
+    return sendJson(res, 200, {
+      ok: true, source: 'ia-locale-richiesta', plan: null,
+      systemPrompt: omniLib.AI_PLAN_SYSTEM_PROMPT,
+      allowlist: Object.keys(omniLib.ACTIONS),
+      hint: 'Comando non riconosciuto dal parser locale: usa l IA locale configurata per produrre un piano JSON, oppure riformula (es. "cerca example.com", "apri webcam", "crea caso Verifica fornitore").',
+    });
+  }
+  // execute
+  const validated = omniLib.validatePlan(body.plan, user.role);
+  if (!validated.ok) return sendJson(res, 400, { error: validated.error });
+  const plan = validated.plan;
+  if (plan.requiresConfirmation) {
+    if (body.confirmed !== true) {
+      return sendJson(res, 409, {
+        error: 'Conferma richiesta per azioni mutative/sensibili.',
+        code: 'confirmation_required', plan,
+      });
+    }
+    if (!requireCsrf(req, res)) return undefined;
+  }
+  const results = await executeOmniPlan(plan, user, req);
+  backoffice.recordAudit('omni-execute', user.username,
+    plan.actions.map((a) => a.action).join(',').slice(0, 160));
+  recordAccess('omni-execute', user, clientIp(req));
+  return sendJson(res, 200, { ok: true, plan, results });
+}
+
 /* ---------------- HTTP ---------------- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 function securityHeaders(res) {
@@ -2709,17 +3061,21 @@ const server = http.createServer(async (req, res) => {
       if (loginBlocked(ip)) return sendJson(res, 429, { error: 'Troppi tentativi. Riprova tra qualche minuto.' });
       const body = await readBody(req);
       const username = String(body.username || process.env.ARGUS_ADMIN_USERNAME || 'admin').trim().slice(0, 80);
-      const auth = authLib.authenticate(
-        { username, password: body.password, totp: body.totp },
-        process.env,
-        totpReplayGuard,
-      );
+      const credentials = { username, password: body.password, totp: body.totp };
+      const auth = backoffice.authenticateRuntime(credentials, totpReplayGuard)
+        || authLib.authenticate(credentials, process.env, totpReplayGuard);
       if (auth.ok && auth.user) {
         loginAttempts.delete(ip);
         recordAccess('login-ok', auth.user, ip);
         const secure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
-        res.setHeader('Set-Cookie', `osint_session=${makeSession(auth.user)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? '; Secure' : ''}`);
-        return sendJson(res, 200, { ok: true, user: auth.user });
+        const token = makeSession(auth.user);
+        res.setHeader('Set-Cookie', `osint_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? '; Secure' : ''}`);
+        let csrfToken = null;
+        try {
+          const payload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
+          csrfToken = csrfTokenFor(payload);
+        } catch { csrfToken = null; }
+        return sendJson(res, 200, { ok: true, user: auth.user, csrfToken });
       }
       loginFailed(ip);
       recordAccess('login-failed', { username, role: null }, ip);
@@ -2741,7 +3097,47 @@ const server = http.createServer(async (req, res) => {
       if (!authLib.canAccess(user.role, req.method, pathname)) {
         return sendJson(res, 403, { error: `Ruolo ${user.role}: operazione non consentita.` });
       }
-      if (pathname === '/api/session') return sendJson(res, 200, { ok: true, authenticated: true, user });
+      if (pathname === '/api/manual.pdf' && req.method === 'GET') {
+        if (!fs.existsSync(MANUAL_PDF_PATH)) return sendJson(res, 404, { error: 'Manuale non disponibile in questa build.' });
+        const stat = fs.statSync(MANUAL_PDF_PATH);
+        res.writeHead(200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'attachment; filename="ARGUS-manuale-1.2.pdf"',
+          'Content-Length': stat.size, 'Cache-Control': 'private, no-store',
+        });
+        return fs.createReadStream(MANUAL_PDF_PATH).pipe(res);
+      }
+      if (user.mustChangePassword
+        && !['/api/session', '/api/account/change-password', '/api/manual.pdf'].includes(pathname)) {
+        return sendJson(res, 403, {
+          error: 'Cambio password obbligatorio al primo accesso: imposta una nuova password per continuare.',
+          code: 'must_change_password',
+        });
+      }
+      if (pathname === '/api/session') {
+        return sendJson(res, 200, {
+          ok: true, authenticated: true, user,
+          csrfToken: csrfTokenFor(sessionPayload(req)),
+        });
+      }
+      if (pathname === '/api/account/change-password' && req.method === 'POST') {
+        if (!requireCsrf(req, res)) return undefined;
+        if (apiRateLimited(clientIp(req), 'account', 20, 60 * 1000)) return sendJson(res, 429, { error: 'Troppi tentativi: riprova tra un minuto.' });
+        const body = await readBody(req);
+        const result = backoffice.changeOwnPassword(user.username, body.currentPassword, body.newPassword);
+        if (!result.ok) return sendJson(res, 400, { error: result.error });
+        const payload = sessionPayload(req);
+        revokeUserSessions(user.username, payload ? payload.n : null);
+        recordAccess('password-changed', user, clientIp(req));
+        return sendJson(res, 200, { ok: true, user: { username: user.username, role: user.role, mustChangePassword: false } });
+      }
+      if (pathname === '/api/omni/plan' || pathname === '/api/omni/execute') {
+        if (req.method !== 'POST') return sendJson(res, 404, { error: 'Endpoint Omni non trovato.' });
+        return handleOmni(req, res, pathname, user);
+      }
+      if (pathname.startsWith('/api/backoffice/')) {
+        return handleBackoffice(req, res, pathname, user);
+      }
       if (pathname === '/api/config') return sendJson(res, 200, systemConfig());
       if (pathname === '/api/security/status' && req.method === 'GET') {
         return sendJson(res, 200, {
@@ -2760,7 +3156,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
       if (['/api/cyber', '/api/companies', '/api/geo', '/api/media/verify'].includes(pathname) && req.method === 'POST') {
-        if (apiRateLimited(clientIp(req), 'v1', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe richieste v1.0: riprova tra un minuto.' });
+        if (apiRateLimited(clientIp(req), 'v1', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe richieste: riprova tra un minuto.' });
         const body = await readBody(req);
         try {
           if (pathname === '/api/cyber') {
@@ -2970,5 +3366,5 @@ module.exports = {
   mapGitHubUsers, mapGitHubRepos, mapBlueskyActors, mapBlueskyPosts,
   mapMastodonAccounts, mapMastodonStatuses, mapYouTubeItems, mapRedditItems,
   correlateElements, extractHashtags, extractDomains, extractMentions,
-  fetchPublic, isPrivateHost, sessionUser, authLib, v1,
+  fetchPublic, isPrivateHost, sessionUser, authLib, v1, backoffice, backofficeLib, omniLib, database, databaseLib, MANUAL_PDF_PATH,
 };

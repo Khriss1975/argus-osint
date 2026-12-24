@@ -263,7 +263,7 @@ async function main() {
   assert.match(monitor.rules.iptables, /LOG/);
 
   // Esposizione lecita: validazioni, mapper, igiene DNS, opt-out
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.2.0');
   assert.equal(validEmail('nome@tuodominio.it'), true);
   assert.equal(validEmail('non-una-email'), false);
   assert.equal(maskEmail('mario.rossi@example.com'), 'ma***@example.com');
@@ -536,7 +536,7 @@ async function main() {
 
     // v1.0: sicurezza, ruoli, endpoint nuovi (validazioni senza rete reale)
     const security = await (await fetch(`${base}/api/security/status`, { headers: { Cookie: cookie } })).json();
-    assert.equal(security.version, '1.0.0');
+    assert.equal(security.version, '1.2.0');
     assert.equal(security.user.role, 'admin');
     assert.equal(security.roles.observer, 1);
     assert.ok(!JSON.stringify(security).includes('test-password-smoke'), 'status senza segreti');
@@ -662,7 +662,7 @@ async function main() {
     // Esposizione + Social: auth, endpoint, mock HIBP/password/GitHub/Bluesky/Mastodon
     const healthApi = await fetch(`${base}/api/health`);
     assert.equal(healthApi.status, 200, '/api/health pubblico');
-    assert.equal((await healthApi.json()).version, '1.0.0');
+    assert.equal((await healthApi.json()).version, '1.2.0');
     for (const pathName of ['/api/exposure/email', '/api/exposure/password-range', '/api/social/search', '/api/social/correlate']) {
       const r = await fetch(`${base}${pathName}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
@@ -672,7 +672,7 @@ async function main() {
     const config2 = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
     assert.equal(config2.exposure.hibpConfigured, true);
     assert.equal(config2.social.youtubeConfigured, false);
-    assert.equal(config2.version, '1.0.0');
+    assert.equal(config2.version, '1.2.0');
 
     const badEmail = await fetch(`${base}/api/exposure/email`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },

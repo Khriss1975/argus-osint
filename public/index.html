@@ -59,6 +59,7 @@
     <div class="top-actions">
       <span class="clock" id="clock">--:--:--</span>
       <span class="status-pill" id="sysStatus"><i></i> SISTEMI ONLINE</span>
+      <a class="btn-ghost" href="/api/manual.pdf" download>SCARICA MANUALE PDF</a>
       <button id="fxToggle" class="btn-ghost" type="button" aria-pressed="true">EFFETTI: ON</button>
       <button id="logoutBtn" class="btn-ghost danger" type="button">LOGOUT</button>
     </div>
@@ -110,6 +111,34 @@
       <i class="blip b1"></i><i class="blip b2"></i><i class="blip b3"></i><i class="blip b4"></i>
       <span class="radar-label">GLOBAL<br>SCAN</span>
     </div>
+  </section>
+
+
+  <section class="panel omni-panel" id="omniPanel">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">// BARRA OMNI · LINGUAGGIO NATURALE</p>
+        <h3>Di cosa hai bisogno?</h3>
+      </div>
+      <a class="btn-ghost" href="/api/manual.pdf" download>Scarica manuale PDF</a>
+    </div>
+    <p class="muted">Scrivi cosa vuoi fare: il parser locale esegue subito i comandi frequenti; per le richieste libere l'IA locale configurata propone un piano da allowlist chiusa. Azioni mutative o sensibili solo dopo tua conferma esplicita. Mai codice arbitrario.</p>
+    <form id="omniForm" class="omni-form">
+      <input id="omniInput" type="text" autocomplete="off" maxlength="500"
+        placeholder="Es. cerca example.com · webcam vicino a Roma · crea caso Verifica fornitore · apri back office">
+      <button type="submit" class="btn-primary" id="omniBtn">ESEGUI</button>
+    </form>
+    <div class="chips">
+      <button type="button" data-omni-example="cerca example.com">cerca example.com</button>
+      <button type="button" data-omni-example="webcam vicino a Roma">webcam vicino a Roma</button>
+      <button type="button" data-omni-example="analizza ip 8.8.8.8 difesa">difesa IP 8.8.8.8</button>
+      <button type="button" data-omni-example="crea caso Verifica fornitore">crea caso…</button>
+      <button type="button" data-omni-example="scarica manuale">scarica manuale</button>
+      <button type="button" data-omni-example="apri back office">apri back office</button>
+    </div>
+    <p class="muted">Cronologia locale: <span id="omniHistory"></span></p>
+    <p id="omniStatus" role="status"></p>
+    <div id="omniResults"></div>
   </section>
 
   <section class="counters">
@@ -558,13 +587,80 @@
     </section>
   </div>
 
+
+  <section class="panel backoffice-panel" id="backofficePanel" hidden>
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">// BACK OFFICE · SOLO ADMIN</p>
+        <h3>Chiavi API, utenti e database</h3>
+      </div>
+      <a class="btn-ghost" href="/api/manual.pdf" download>Scarica manuale PDF</a>
+    </div>
+    <p id="backofficeStatus" role="status"></p>
+    <div id="backofficeSecretOnce" class="bo-secret" hidden></div>
+    <h4>Stato sistema</h4>
+    <div id="backofficeSystem"></div>
+    <h4>Chiavi API</h4>
+    <p class="muted">I valori salvati qui sono attivi subito per i connettori e hanno precedenza sulle variabili d'ambiente. Non vengono mai riesposti: solo maschera e origine. Su Render Free senza database si perdono al riavvio: esporta la configurazione o collega un database.</p>
+    <div id="backofficeKeys"></div>
+    <h4>Utenti</h4>
+    <form id="backofficeCreateUser" class="bo-create">
+      <label>Username <input id="boNewUsername" type="text" autocomplete="off" required maxlength="64" placeholder="nome.utente"></label>
+      <label>Password iniziale <input id="boNewPassword" type="password" autocomplete="new-password" required minlength="12"></label>
+      <label>Ruolo
+        <select id="boNewRole">
+          <option value="analyst">analyst</option>
+          <option value="observer">observer</option>
+          <option value="admin">admin</option>
+        </select>
+      </label>
+      <button type="button" class="btn-ghost" id="boGeneratePassword">GENERA PASSWORD</button>
+      <button type="submit" class="btn-primary">CREA UTENTE</button>
+      <p class="muted" id="boPasswordStrength"></p>
+    </form>
+    <div id="backofficeUsers"></div>
+    <h4>Database PostgreSQL / MySQL</h4>
+    <p class="muted">Collega un database locale o in hosting per rendere permanenti utenti, chiavi cifrate, audit e casi. Env <code>DATABASE_URL</code> ha precedenza su questa configurazione runtime. La password non viene mai riesposta.</p>
+    <div id="backofficeDatabase"></div>
+    <form id="backofficeDbForm" class="bo-create">
+      <label>Tipo
+        <select id="boDbType"><option value="postgres">PostgreSQL</option><option value="mysql">MySQL</option></select>
+      </label>
+      <label>Host <input id="boDbHost" type="text" autocomplete="off" placeholder="localhost o host del provider"></label>
+      <label>Porta <input id="boDbPort" type="number" min="1" max="65535" placeholder="5432 / 3306"></label>
+      <label>Database <input id="boDbName" type="text" autocomplete="off"></label>
+      <label>Utente <input id="boDbUser" type="text" autocomplete="off"></label>
+      <label>Password <input id="boDbPassword" type="password" autocomplete="new-password"></label>
+      <label>SSL/TLS
+        <select id="boDbSsl">
+          <option value="prefer">prefer</option>
+          <option value="require">require (verifica certificato)</option>
+          <option value="disable">disable (solo locale)</option>
+        </select>
+      </label>
+      <label class="bo-wide">Oppure connection string <input id="boDbConn" type="password" autocomplete="off" placeholder="postgres://utente:password@host:5432/database?sslmode=require"></label>
+      <button type="button" class="btn-ghost" id="boDbTest">TESTA CONNESSIONE</button>
+      <button type="submit" class="btn-primary">SALVA E COLLEGA</button>
+      <button type="button" class="btn-ghost" id="boDbInit">INIZIALIZZA SCHEMA</button>
+      <button type="button" class="btn-ghost danger" id="boDbDisconnect">DISCONNETTI / ELIMINA CONFIG</button>
+    </form>
+    <h4>Esporta / importa configurazione per Render</h4>
+    <p class="muted">L'export contiene segreti: usalo solo per incollarlo in Render Dashboard &gt; Environment, poi cancella il file.</p>
+    <div class="case-actions">
+      <button type="button" class="btn-ghost" id="boExport">ESPORTA CONFIGURAZIONE PER RENDER</button>
+      <label class="btn-ghost bo-import">IMPORTA CONFIGURAZIONE <input type="file" id="boImportFile" accept=".txt,.env,text/plain" hidden></label>
+    </div>
+    <h4>Audit back office (senza segreti)</h4>
+    <ul id="backofficeAudit" class="audit-list"></ul>
+  </section>
+
   <section class="panel terminal-panel">
     <div class="section-head"><div><p class="eyebrow">// TERMINALE</p><h3>Log di sistema</h3></div></div>
     <pre id="terminal" class="terminal" aria-live="polite"></pre>
   </section>
 
   <footer class="footer">
-    <p>ARGUS v1.0.0 · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project, Have I Been Pwned/Pwned Passwords (esposizione lecita), GitHub/Bluesky/Mastodon/Reddit pubblici + pivot social · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
+    <p>ARGUS v1.2.0 · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project, Have I Been Pwned/Pwned Passwords (esposizione lecita), GitHub/Bluesky/Mastodon/Reddit pubblici + pivot social · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
   </footer>
 </main>
 
@@ -572,5 +668,7 @@
 <script src="/image-privacy.js"></script>
 <script src="/app.js"></script>
 <script src="/v1.js"></script>
+<script src="/backoffice.js"></script>
+<script src="/omni.js"></script>
 </body>
 </html>

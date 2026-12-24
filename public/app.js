@@ -222,8 +222,10 @@ function showApp() {
   loadOptout();
   autoCheckWatchlist();
   if (window.ARGUS_V1 && typeof window.ARGUS_V1.init === 'function') {
-    try { window.ARGUS_V1.init(); } catch (err) { log(`Moduli v1.0: ${err.message}`); }
+    try { window.ARGUS_V1.init(); } catch (err) { log(`Moduli v1: ${err.message}`); }
   }
+  if (window.ARGUS_BACKOFFICE) window.ARGUS_BACKOFFICE.init().catch(() => {});
+  if (window.ARGUS_OMNI) window.ARGUS_OMNI.init();
 }
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
