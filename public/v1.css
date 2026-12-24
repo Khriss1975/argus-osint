@@ -150,3 +150,20 @@ body[data-role="observer"] button:disabled{cursor:not-allowed;opacity:.5}
 .bo-import{cursor:pointer}
 .must-change{z-index:60}
 @media (max-width:640px){.omni-form{flex-direction:column}.omni-form button{width:100%}}
+
+/* v1.2.1 ruota dentata + pagina separata back office */
+.gear-btn{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border:1px solid rgba(0,212,255,.55);border-radius:10px;color:#00d4ff;background:rgba(0,60,90,.35);box-shadow:0 0 14px rgba(0,212,255,.25);text-decoration:none;transition:transform .35s ease,color .2s ease,border-color .2s ease}
+.gear-btn:hover,.gear-btn:focus-visible{color:#ffc857;border-color:#ffc857;transform:rotate(40deg);outline:none}
+.gear-btn[hidden]{display:none}
+.backoffice-page{max-width:1180px}
+.backoffice-hero h1{margin:.2rem 0 .4rem;font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:.04em}
+.backoffice-back{text-decoration:none;display:inline-flex;align-items:center}
+.backoffice-panel{overflow-wrap:anywhere}
+@media (max-width:640px){
+  .gear-btn{width:44px;height:44px}
+  .backoffice-page .top-actions{width:100%}
+  .backoffice-page .top-actions>*{flex:1 1 auto;text-align:center;justify-content:center}
+  .bo-row>*{flex:1 1 100%}
+  .bo-create label{flex:1 1 100%}
+}
+@media (prefers-reduced-motion:reduce){.gear-btn{transition:none}.gear-btn:hover{transform:none}}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A.R.G.U.S. // Back Office</title>
+<meta name="description" content="Back office ARGUS: chiavi API, utenti e database. Solo admin.">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/v1.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2300d4ff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2300e5ff'/%3E%3C/svg%3E">
+</head>
+<body>
+<canvas id="starkField" aria-hidden="true"></canvas>
+<div class="holo-grid" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<main id="backofficeView" class="backoffice-page">
+  <header class="topbar panel">
+    <div class="brand">
+      <div class="arc-reactor mini"><span></span><span></span><span></span></div>
+      <div>
+        <strong class="argus-title">A.R.G.U.S.</strong>
+        <small class="argus-subtitle">Advanced Research &amp; Global Understanding System</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="btn-primary backoffice-back" href="/">← Torna alla dashboard</a>
+      <a class="btn-ghost" href="/api/manual.pdf" download>SCARICA MANUALE PDF</a>
+      <button id="boLogoutBtn" class="btn-ghost danger" type="button">LOGOUT</button>
+    </div>
+  </header>
+  <section class="panel backoffice-hero">
+    <p class="eyebrow">// AREA RISERVATA · SOLO ADMIN</p>
+    <h1>Back Office</h1>
+    <p class="muted">Chiavi API, utenti, database PostgreSQL/MySQL, stato sistema ed export/import configurazione. Le modifiche sensibili richiedono conferma e sono registrate in audit senza segreti.</p>
+    <p id="backofficeDenied" class="form-error" role="alert" hidden></p>
+  </section>
+<section class="panel backoffice-panel" id="backofficePanel">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">// BACK OFFICE · SOLO ADMIN</p>
+        <h3>Chiavi API, utenti e database</h3>
+      </div>
+      <a class="btn-ghost" href="/api/manual.pdf" download>Scarica manuale PDF</a>
+    </div>
+    <p id="backofficeStatus" role="status"></p>
+    <div id="backofficeSecretOnce" class="bo-secret" hidden></div>
+    <h4>Stato sistema</h4>
+    <div id="backofficeSystem"></div>
+    <h4>Chiavi API</h4>
+    <p class="muted">I valori salvati qui sono attivi subito per i connettori e hanno precedenza sulle variabili d'ambiente. Non vengono mai riesposti: solo maschera e origine. Su Render Free senza database si perdono al riavvio: esporta la configurazione o collega un database.</p>
+    <div id="backofficeKeys"></div>
+    <h4>Utenti</h4>
+    <form id="backofficeCreateUser" class="bo-create">
+      <label>Username <input id="boNewUsername" type="text" autocomplete="off" required maxlength="64" placeholder="nome.utente"></label>
+      <label>Password iniziale <input id="boNewPassword" type="password" autocomplete="new-password" required minlength="12"></label>
+      <label>Ruolo
+        <select id="boNewRole">
+          <option value="analyst">analyst</option>
+          <option value="observer">observer</option>
+          <option value="admin">admin</option>
+        </select>
+      </label>
+      <button type="button" class="btn-ghost" id="boGeneratePassword">GENERA PASSWORD</button>
+      <button type="submit" class="btn-primary">CREA UTENTE</button>
+      <p class="muted" id="boPasswordStrength"></p>
+    </form>
+    <div id="backofficeUsers"></div>
+    <h4>Database PostgreSQL / MySQL</h4>
+    <p class="muted">Collega un database locale o in hosting per rendere permanenti utenti, chiavi cifrate, audit e casi. Env <code>DATABASE_URL</code> ha precedenza su questa configurazione runtime. La password non viene mai riesposta.</p>
+    <div id="backofficeDatabase"></div>
+    <form id="backofficeDbForm" class="bo-create">
+      <label>Tipo
+        <select id="boDbType"><option value="postgres">PostgreSQL</option><option value="mysql">MySQL</option></select>
+      </label>
+      <label>Host <input id="boDbHost" type="text" autocomplete="off" placeholder="localhost o host del provider"></label>
+      <label>Porta <input id="boDbPort" type="number" min="1" max="65535" placeholder="5432 / 3306"></label>
+      <label>Database <input id="boDbName" type="text" autocomplete="off"></label>
+      <label>Utente <input id="boDbUser" type="text" autocomplete="off"></label>
+      <label>Password <input id="boDbPassword" type="password" autocomplete="new-password"></label>
+      <label>SSL/TLS
+        <select id="boDbSsl">
+          <option value="prefer">prefer</option>
+          <option value="require">require (verifica certificato)</option>
+          <option value="disable">disable (solo locale)</option>
+        </select>
+      </label>
+      <label class="bo-wide">Oppure connection string <input id="boDbConn" type="password" autocomplete="off" placeholder="postgres://utente:password@host:5432/database?sslmode=require"></label>
+      <button type="button" class="btn-ghost" id="boDbTest">TESTA CONNESSIONE</button>
+      <button type="submit" class="btn-primary">SALVA E COLLEGA</button>
+      <button type="button" class="btn-ghost" id="boDbInit">INIZIALIZZA SCHEMA</button>
+      <button type="button" class="btn-ghost danger" id="boDbDisconnect">DISCONNETTI / ELIMINA CONFIG</button>
+    </form>
+    <h4>Esporta / importa configurazione per Render</h4>
+    <p class="muted">L'export contiene segreti: usalo solo per incollarlo in Render Dashboard &gt; Environment, poi cancella il file.</p>
+    <div class="case-actions">
+      <button type="button" class="btn-ghost" id="boExport">ESPORTA CONFIGURAZIONE PER RENDER</button>
+      <label class="btn-ghost bo-import">IMPORTA CONFIGURAZIONE <input type="file" id="boImportFile" accept=".txt,.env,text/plain" hidden></label>
+    </div>
+    <h4>Audit back office (senza segreti)</h4>
+    <ul id="backofficeAudit" class="audit-list"></ul>
+  </section>
+  <footer class="footer">
+    <p>ARGUS v1.2.1 · Back office riservato agli admin · I segreti non vengono mai riesposti.</p>
+  </footer>
+</main>
+<script src="/backoffice.js"></script>
+</body>
+</html>

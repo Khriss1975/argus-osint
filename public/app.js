@@ -209,6 +209,15 @@ async function checkSession() {
   }
 }
 function showApp() {
+  const next = new URLSearchParams(window.location.search).get('next');
+  if (next === '/backoffice') {
+    if (currentUser && currentUser.role === 'admin') {
+      window.location.replace('/backoffice');
+      return;
+    }
+    window.history.replaceState(null, '', '/');
+    setTimeout(() => log('Back office riservato agli admin: accesso non consentito per il tuo ruolo.'), 0);
+  }
   $('#loginView').hidden = true;
   $('#appView').hidden = false;
   log('Sessione autenticata. Terminale sbloccato.');

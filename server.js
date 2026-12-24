@@ -25,7 +25,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const USER_AGENT = 'ARGUS-OSINT/1.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 /* Configurazione runtime back office (precedenza su env, vedi lib/backoffice.js).
@@ -3321,6 +3321,35 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, await runSearch(query, type));
       }
       return sendJson(res, 404, { error: 'Endpoint non trovato.' });
+    }
+
+    // Pagina separata back office (v1.2.1): deep link e refresh gestiti dal
+    // server. Senza sessione si va al login con ritorno; non-admin respinto;
+    // anche /backoffice.html passa da qui, niente bypass statico.
+    if ((pathname === '/backoffice' || pathname === '/backoffice/' || pathname === '/backoffice.html') && req.method === 'GET') {
+      const user = sessionUser(req);
+      if (!user) {
+        res.writeHead(302, { Location: '/?next=%2Fbackoffice', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      if (user.role !== 'admin') {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('<!doctype html><html lang="it"><head><meta charset="utf-8">'
+          + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+          + '<title>A.R.G.U.S. // Back Office</title><link rel="stylesheet" href="/styles.css"></head>'
+          + '<body><main class="login-view"><section class="login-card panel">'
+          + '<h1 class="argus-title">A.R.G.U.S.<span class="argus-subtitle">Advanced Research &amp; Global Understanding System</span></h1>'
+          + '<p class="form-error" role="alert">Back office riservato agli admin: il tuo ruolo non consente l accesso.</p>'
+          + '<p><a class="btn-primary" href="/">Torna alla dashboard</a></p>'
+          + '</section></main></body></html>');
+      }
+      if (pathname !== '/backoffice') {
+        res.writeHead(302, { Location: '/backoffice', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      const pagePath = path.join(PUBLIC_DIR, 'backoffice.html');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(pagePath).pipe(res);
     }
 
     // Statici (la pagina di login e' nella stessa shell; i dati restano dietro /api)

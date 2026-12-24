@@ -1,4 +1,4 @@
-/* A.R.G.U.S. v1.2 — Barra Omni: linguaggio naturale -> piano validato ->
+/* A.R.G.U.S. v1.2.1 — Barra Omni: linguaggio naturale -> piano validato ->
    esecuzione sicura. L'IA locale propone solo azioni da allowlist;
    le mutazioni richiedono conferma esplicita. */
 (function () {
@@ -11,7 +11,7 @@
   const PANEL_IDS = {
     ai: 'aiPanel', deep: 'deepPanel', webcam: 'webcamPanel', positions: 'positionsPanel',
     defense: 'defensePanel', exposure: 'exposurePanel', social: 'socialPanel',
-    images: 'imagePanel', backoffice: 'backofficePanel', omni: 'omniPanel',
+    images: 'imagePanel', omni: 'omniPanel',
   };
 
   async function api(path, body) {
@@ -98,10 +98,13 @@
     const action = data.clientAction;
     const params = data.params || {};
     if (action === 'open_panel' || data.panel) {
+      if ((data.panel || params.panel) === 'backoffice') {
+        window.location.href = '/backoffice';
+        return;
+      }
       const id = PANEL_IDS[data.panel || params.panel];
       const el = id && document.getElementById(id);
       if (el) { el.hidden = false; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-      if ((data.panel || params.panel) === 'backoffice' && window.ARGUS_BACKOFFICE) window.ARGUS_BACKOFFICE.init();
       return;
     }
     if (action === 'download_manual') { window.location.href = '/api/manual.pdf'; return; }

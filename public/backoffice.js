@@ -1,4 +1,4 @@
-/* A.R.G.U.S. v1.2 — back office admin + cambio password obbligatorio.
+/* A.R.G.U.S. v1.2.1 — pagina separata back office (ruota dentata) + cambio password obbligatorio.
    Chiavi e password non vengono mai salvate in localStorage. */
 (function () {
   'use strict';
@@ -417,9 +417,28 @@
       csrfToken = session.csrfToken || null;
     } catch { return; }
     if (currentUser && currentUser.mustChangePassword) showMustChange();
+    const isAdmin = Boolean(currentUser && currentUser.role === 'admin');
+    const gear = $('#backofficeGear');
+    if (gear) gear.hidden = !isAdmin;
+    const logout = $('#boLogoutBtn');
+    if (logout && !logout.dataset.bound) {
+      logout.dataset.bound = '1';
+      logout.addEventListener('click', async () => {
+        await api('/api/logout', { method: 'POST', body: '{}' }).catch(() => {});
+        window.location.href = '/';
+      });
+    }
     const panel = $('#backofficePanel');
-    if (!panel) return;
-    if (!currentUser || currentUser.role !== 'admin') { panel.hidden = true; return; }
+    if (!panel) return; // dashboard: qui servono solo CSRF, gear e cambio password
+    if (!isAdmin) {
+      panel.hidden = true;
+      const denied = $('#backofficeDenied');
+      if (denied) {
+        denied.hidden = false;
+        denied.textContent = 'Back office riservato agli admin: il tuo ruolo non consente l accesso.';
+      }
+      return;
+    }
     panel.hidden = false;
     bindCreateUser();
     bindExportImport();

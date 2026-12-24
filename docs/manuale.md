@@ -1,5 +1,5 @@
 # A.R.G.U.S. — Manuale d'istruzioni
-## Advanced Research & Global Understanding System · Versione 1.2.0 · 24 dicembre 2026
+## Advanced Research & Global Understanding System · Versione 1.2.1 · 24 dicembre 2026
 
 Workstation OSINT lecita e verificabile. Solo fonti pubbliche, ufficiali o autorizzate. Ogni scheda dichiara fonte, data di raccolta, tipo (fatto, inferenza o pivot) e confidenza con motivo.
 
@@ -120,7 +120,7 @@ Storico URL da Wayback Machine, controllo affermazioni con Google Fact Check Too
 Ricette passo passo: verifica azienda, dominio sospetto, evento o notizia, esposizione personale, profilo pubblico, luogo e webcam, IP difensivo. Ogni playbook dichiara obiettivo, input, passi, criteri di stop, evidenze attese e avvisi legali, precompila i moduli e salva il progresso nel caso. Puoi anche creare playbook personalizzati locali.
 
 # 19. Back office: chiavi API
-Il back office e visibile e accessibile solo agli admin. Nella sezione chiavi API trovi ogni chiave supportata con servizio, scopo, costo indicativo, link ufficiale per ottenerla, stato e origine.
+Il back office sta in una pagina separata: dalla dashboard premi la ruota dentata in alto a destra (visibile solo agli admin) oppure scrivi nella barra Omni apri back office. La pagina si apre all indirizzo /backoffice e con Torna alla dashboard rientri nella schermata principale. Il back office e accessibile solo agli admin: analyst e observer non vedono la ruota dentata e vengono respinti. Nella sezione chiavi API trovi ogni chiave supportata con servizio, scopo, costo indicativo, link ufficiale per ottenerla, stato e origine.
 Inserisci il valore e premi SALVA: la chiave diventa attiva subito per i connettori, senza riavvio, e ha precedenza sulla variabile d'ambiente. Il valore non viene mai riesposto: vedi solo una maschera. ELIMINA RUNTIME rimuove il valore del back office e riattiva l'eventuale valore env. TEST verifica le chiavi testabili senza consumare quote rilevanti; per le altre ARGUS dichiara che il test live non viene eseguito.
 Persistenza: senza database collegato e senza disco persistente, su Render Free le chiavi inserite vivono nella memoria del processo e si perdono a riavvio o deploy. Per renderle permanenti hai due strade: collega un database PostgreSQL o MySQL dal back office, oppure usa ESPORTA CONFIGURAZIONE PER RENDER e incolla il contenuto in Render Dashboard, Environment. L'export contiene segreti: trattalo come una password e cancella il file dopo l'uso.
 

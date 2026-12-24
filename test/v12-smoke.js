@@ -1,5 +1,5 @@
 'use strict';
-/* Smoke v1.2: manuale PDF, back office, Omni, database mock. */
+/* Smoke v1.2.1: manuale PDF, pagina separata back office, Omni, database mock. */
 const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -98,7 +98,7 @@ function testBackofficeUnit() {
   assert.equal(bo.getConfig('HIBP_API_KEY'), 'env-key');
   assert.equal(bo.setKey('HIBP_API_KEY', 'runtime-key', 'admin').ok, true);
   assert.equal(bo.getConfig('HIBP_API_KEY'), 'runtime-key', 'runtime sopra env');
-  const state = bo.state({ version: '1.2.0', startedAt: new Date().toISOString() });
+  const state = bo.state({ version: '1.2.1', startedAt: new Date().toISOString() });
   assert.ok(!JSON.stringify(state).includes('runtime-key'), 'valore mai riesposto');
   bo.deleteKey('HIBP_API_KEY', 'admin');
   assert.equal(bo.getConfig('HIBP_API_KEY'), 'env-key', 'fallback env dopo delete');
@@ -188,15 +188,41 @@ async function testHttp() {
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     assert.ok(pdf.length > 10000, 'PDF sostanzioso');
     assert.ok(pdf.includes(Buffer.from('Barra Omni')), 'testo manuale presente');
-    // home con bottone + omni + backoffice
+    // home con bottone + omni + ruota dentata, back office NON inline (v1.2.1)
     const home = await (await fetch(base + '/')).text();
     assert.ok(home.includes('Scarica manuale PDF'));
     assert.ok(home.includes('omniPanel'));
-    assert.ok(home.includes('backofficePanel'));
+    assert.ok(!home.includes('backofficePanel'), 'pannello back office non piu inline in dashboard');
+    assert.ok(home.includes('id="backofficeGear"'), 'ruota dentata in topbar');
+    assert.ok(home.includes('href="/backoffice"'), 'ruota dentata apre la pagina separata');
+    assert.ok(home.includes('aria-label="Back office"'), 'aria-label ruota dentata');
+    assert.ok(home.includes('title="Back office"'), 'tooltip ruota dentata');
+    // pagina separata: senza login redirect al login con ritorno (deep link)
+    let page = await fetch(base + '/backoffice', { redirect: 'manual' });
+    assert.equal(page.status, 302, 'back office senza login: redirect');
+    assert.equal(page.headers.get('location'), '/?next=%2Fbackoffice');
+    page = await fetch(base + '/backoffice.html', { redirect: 'manual' });
+    assert.equal(page.status, 302, 'niente bypass statico /backoffice.html senza login');
+    // admin: pagina separata completa, refresh/deep link ok
+    page = await fetch(base + '/backoffice', { headers: { Cookie: adminCookie } });
+    assert.equal(page.status, 200, 'admin apre la pagina back office');
+    const boPage = await page.text();
+    assert.ok(boPage.includes('A.R.G.U.S.'));
+    assert.ok(boPage.includes('Advanced Research &amp; Global Understanding System'));
+    assert.ok(boPage.includes('<h1>Back Office</h1>'));
+    assert.ok(boPage.includes('Torna alla dashboard'));
+    assert.ok(boPage.includes('backofficePanel'));
+    assert.ok(boPage.includes('backofficeKeys'));
+    assert.ok(boPage.includes('backofficeCreateUser'));
+    assert.ok(boPage.includes('backofficeDbForm'));
+    assert.ok(boPage.includes('/api/manual.pdf'), 'bottone manuale in pagina back office');
+    page = await fetch(base + '/backoffice.html', { headers: { Cookie: adminCookie }, redirect: 'manual' });
+    assert.equal(page.status, 302, 'admin: /backoffice.html canonizza su /backoffice');
+    assert.equal(page.headers.get('location'), '/backoffice');
     // back office state + CSRF obbligatorio
     r = await call('/api/backoffice/state', { cookie: adminCookie });
     assert.equal(r.res.status, 200);
-    assert.equal(r.data.version, '1.2.0');
+    assert.equal(r.data.version, '1.2.1');
     assert.ok(r.data.keys.length >= 15);
     assert.ok(r.data.database, 'stato database presente');
     r = await call('/api/backoffice/keys/set', {
@@ -247,6 +273,13 @@ async function testHttp() {
     assert.equal(r.res.status, 200);
     r = await call('/api/session', { cookie: userCookie });
     assert.equal(r.data.user.mustChangePassword, false);
+    // analyst: pagina back office respinta 403 con messaggio e ritorno
+    page = await fetch(base + '/backoffice', { headers: { Cookie: userCookie } });
+    assert.equal(page.status, 403, 'analyst respinto dalla pagina back office');
+    const denied = await page.text();
+    assert.ok(denied.includes('riservato agli admin'));
+    assert.ok(denied.includes('Torna alla dashboard'));
+    assert.ok(!denied.includes('backofficeKeys'), 'nessuna sezione back office ai non-admin');
     // Omni: parser, conferma, permessi
     r = await call('/api/omni/plan', { method: 'POST', cookie: adminCookie, body: { command: 'cerca example.com' } });
     assert.equal(r.data.plan.actions[0].action, 'search');
@@ -306,5 +339,5 @@ async function testHttp() {
   await testDatabaseMock();
   testBackofficeUnit();
   await testHttp();
-  console.log('V1.2 SMOKE OK: manuale PDF, back office chiavi/utenti/2FA/CSRF, Omni parser/piano/conferme/permessi, database mock cifrato.');
+  console.log('V1.2.1 SMOKE OK: manuale PDF, pagina separata back office da ruota dentata, chiavi/utenti/2FA/CSRF, Omni parser/piano/conferme/permessi, database mock cifrato.');
 })().catch((err) => { console.error(err); process.exit(1); });

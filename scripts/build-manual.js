@@ -88,7 +88,7 @@ function coverStream() {
     'BT /F2 44 Tf 1 1 1 rg 54 700 Td (A.R.G.U.S.) Tj ET',
     'BT /F1 15 Tf 0.65 0.9 1 rg 54 668 Td (Advanced Research & Global Understanding System) Tj ET',
     'BT /F2 24 Tf 1 1 1 rg 54 560 Td (Manuale d\\u0027istruzioni) Tj ET'.replace('\\u0027', "'"),
-    'BT /F1 13 Tf 0.85 0.92 0.97 rg 54 528 Td (Versione 1.2.0 - 24 dicembre 2026) Tj ET',
+    'BT /F1 13 Tf 0.85 0.92 0.97 rg 54 528 Td (Versione 1.2.1 - 24 dicembre 2026) Tj ET',
     'BT /F1 12 Tf 0.85 0.92 0.97 rg 54 478 Td (Workstation OSINT lecita e verificabile.) Tj ET',
     'BT /F1 12 Tf 0.85 0.92 0.97 rg 54 458 Td (Barra Omni, back office, chiavi API, utenti,) Tj ET',
     'BT /F1 12 Tf 0.85 0.92 0.97 rg 54 438 Td (database PostgreSQL/MySQL e tutti i moduli.) Tj ET',
@@ -99,7 +99,7 @@ function coverStream() {
 }
 function pageStream(items, pageNum, total) {
   const out = [
-    'BT /F2 9 Tf 0.02 0.35 0.55 rg 54 800 Td (A.R.G.U.S. - Manuale 1.2.0) Tj ET',
+    'BT /F2 9 Tf 0.02 0.35 0.55 rg 54 800 Td (A.R.G.U.S. - Manuale 1.2.1) Tj ET',
     '0 0.83 1 rg 54 792 487 1.5 re f',
   ];
   for (const item of items) {
@@ -133,7 +133,7 @@ function buildPdf(md) {
   });
   const actualPagesId = add(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
   const catalogId = add(`<< /Type /Catalog /Pages ${actualPagesId} 0 R >>`);
-  const infoId = add('<< /Title (A.R.G.U.S. - Manuale d\'istruzioni 1.2.0) /Author (ARGUS) /Subject (Advanced Research & Global Understanding System) >>');
+  const infoId = add('<< /Title (A.R.G.U.S. - Manuale d\'istruzioni 1.2.1) /Author (ARGUS) /Subject (Advanced Research & Global Understanding System) >>');
 
   let pdf = '%PDF-1.4\n';
   const offsets = [0];

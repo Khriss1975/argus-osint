@@ -1,5 +1,5 @@
 {
-  "description": "ARGUS v1.2 OSINT lecito e verificabile in stile HUD Stark: barra Omni in linguaggio naturale, manuale PDF, back office admin (chiavi API, utenti, database PostgreSQL/MySQL), cyber/aziende/geo intelligence, casi con catena di custodia, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
+  "description": "ARGUS v1.2.1 OSINT lecito e verificabile in stile HUD Stark: barra Omni in linguaggio naturale, manuale PDF, back office admin in pagina separata da ruota dentata (chiavi API, utenti, database PostgreSQL/MySQL), cyber/aziende/geo intelligence, casi con catena di custodia, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
   "engines": {
     "node": ">=20"
   },
@@ -12,7 +12,7 @@
     "test": "node test/smoke.js && node test/auth-smoke.js && node test/v1-connectors-smoke.js && node test/v12-smoke.js",
     "build-manual": "node scripts/build-manual.js"
   },
-  "version": "1.2.0",
+  "version": "1.2.1",
   "dependencies": {
     "mysql2": "^3.27.0",
     "pg": "^8.23.1"
