@@ -1,10 +1,10 @@
-# Blueprint Render — F.R.I.D.A.Y. OSINT Workbench (piano Free, nessuna carta)
+# Blueprint Render — OSINT Workbench (piano Free, nessuna carta)
 # Limiti Free: il servizio si addormenta dopo ~15 minuti senza traffico
 # (riavvio circa 1 minuto) e non c'e' disco persistente: casi, note e audit
 # vivono nel localStorage del browser dell'utente.
 services:
   - type: web
-    name: friday-osint-workbench
+    name: osint-workbench
     runtime: node
     region: frankfurt
     plan: free

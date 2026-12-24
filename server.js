@@ -1,6 +1,6 @@
 'use strict';
 /*
- * F.R.I.D.A.Y. OSINT Workbench — MVP lecito e verificabile.
+ * OSINT Workbench — MVP lecito e verificabile.
  * Solo fonti pubbliche/ufficiali/autorizzate. Niente fughe dati, profili
  * privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale
  * o identificazione di titolari privati da telefono/targa.
@@ -19,7 +19,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const USER_AGENT = 'FridayOSINTWorkbench/0.1 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
+const USER_AGENT = 'OSINTWorkbench/0.1 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 
 /* ---------------- util ---------------- */
 const nowIso = () => new Date().toISOString();
@@ -624,7 +624,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
-    if (pathname === '/healthz') return sendJson(res, 200, { ok: true, service: 'friday-osint-workbench', time: nowIso() });
+    if (pathname === '/healthz') return sendJson(res, 200, { ok: true, service: 'osint-workbench', time: nowIso() });
 
     if (pathname === '/api/login' && req.method === 'POST') {
       if (!APP_PASSWORD) return sendJson(res, 503, { error: 'APP_PASSWORD non configurata sul server.' });
@@ -678,7 +678,7 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`F.R.I.D.A.Y. OSINT Workbench su http://${HOST}:${PORT} (password ${APP_PASSWORD ? 'configurata' : 'MANCANTE: imposta APP_PASSWORD'})`);
+    console.log(`OSINT Workbench su http://${HOST}:${PORT} (password ${APP_PASSWORD ? 'configurata' : 'MANCANTE: imposta APP_PASSWORD'})`);
   });
 }
 module.exports = { server, detectType, analyzePhone, analyzePlate };

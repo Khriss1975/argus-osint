@@ -1,4 +1,4 @@
-# F.R.I.D.A.Y. OSINT Workbench
+# OSINT Workbench
 
 Workstation OSINT **lecita e verificabile** in stile HUD futuristico (pioggia di codice, radar, anelli luminosi): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto e notizie — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
@@ -71,4 +71,4 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 - Entity resolution assistita con cluster omonimi e conferma umana.
 - Alert su nomi/aziende/domini/aree; collaborazione multiutente con ruoli e MFA.
 - Archivio prove con hash SHA-256 e database persistente (piano a pagamento o self-hosted).
-- Integrazione con F.R.I.D.A.Y. / AI locale vincolata alle citazioni.
+- Integrazione con AI locale vincolata alle citazioni.
