@@ -124,6 +124,7 @@
     <div id="connectorStrip" class="connector-strip"></div>
     <div id="limitsBox" class="limits-box"></div>
     <div id="resultsGrid" class="results-grid"></div>
+    <div id="resultsWeave" class="weave-box"></div>
   </section>
 
   <div class="layout">
@@ -137,7 +138,9 @@
 
     <aside class="side">
       <section class="panel">
-        <div class="section-head"><div><p class="eyebrow">// BRIEFING</p><h3>Notizie dal mondo</h3></div></div>
+        <div class="section-head"><div><p class="eyebrow">// BRIEFING</p><h3>Notizie dal mondo</h3></div>
+        <label class="check news-cam-toggle"><input type="checkbox" id="newsCamToggle" checked> Suggerisci webcam su notizie rilevanti</label></div>
+        <p class="muted">Badge webcam: notizie recenti con parole chiave emergenza/traffico/meteo/eventi e luogo geocodificabile (cache, limiti Nominatim). Suggerimento, mai allarme automatico.</p>
         <div id="newsList" class="news-list"><p class="muted">Caricamento briefing GDELT…</p></div>
       </section>
       <section class="panel">
@@ -245,6 +248,108 @@
   </div>
 
   <div class="layout">
+    <section class="panel webcam-panel" id="webcamPanel">
+      <div class="section-head"><div><p class="eyebrow">// CENTO OCCHI</p><h3>Webcam pubbliche</h3></div>
+      <span class="status-pill" id="windyStatus"><i></i> WINDY: VERIFICA…</span></div>
+      <p class="muted">Solo webcam pensate per la visione pubblica: traffico, meteo, turismo, citta' e aggregatori leciti (Windy, SkylineWebcams, EarthCam). Niente telecamere private/insicure, niente credenziali di default: chi te le offre sta vendendo accessi non autorizzati.</p>
+      <div class="webcam-controls">
+        <div><label for="webcamQuery">Cerca luogo o nome</label>
+        <input id="webcamQuery" type="search" placeholder="Es. Roma, Venezia, porto, Vesuvio" autocomplete="off"></div>
+        <div><label for="webcamCategory">Categoria</label>
+        <select id="webcamCategory">
+          <option value="">Tutte</option><option value="turismo">Turismo</option>
+          <option value="traffico">Traffico</option><option value="meteo">Meteo</option>
+          <option value="citta">Citta'</option><option value="aggregatore">Aggregatori</option>
+          <option value="windy">Windy API</option>
+        </select></div>
+        <div><label for="webcamCountry">Paese (codice)</label>
+        <input id="webcamCountry" type="text" maxlength="2" placeholder="IT" autocomplete="off"></div>
+        <div><label for="webcamRadius">Raggio dal centro</label>
+        <select id="webcamRadius">
+          <option value="">Nessun limite</option><option value="1">1 km</option>
+          <option value="5">5 km</option><option value="25" selected>25 km</option>
+          <option value="100">100 km</option><option value="250">250 km</option>
+        </select></div>
+      </div>
+      <p class="muted" id="webcamCenter">Centro: nessuno. Usa la tua posizione, l'ultimo risultato geolocalizzato o una notizia con badge webcam.</p>
+      <div class="case-actions">
+        <button id="webcamSearchBtn" class="btn-primary btn-small" type="button">CERCA WEBCAM</button>
+        <button id="webcamNearMe" class="btn-ghost" type="button">VICINO A ME</button>
+        <button id="webcamNearResult" class="btn-ghost" type="button">VICINO ALL'ULTIMO RISULTATO</button>
+        <button id="webcamClearCenter" class="btn-ghost" type="button">AZZERA CENTRO</button>
+      </div>
+      <p class="form-error" id="webcamError" role="alert"></p>
+      <p class="muted" id="windyHelp"></p>
+      <div id="webcamGrid" class="webcam-grid"><p class="muted">Caricamento catalogo webcam pubbliche…</p></div>
+      <h4>Pivot aggregatori leciti</h4>
+      <div id="webcamPivots" class="chips"></div>
+    </section>
+
+    <section class="panel positions-panel" id="positionsPanel">
+      <div class="section-head"><div><p class="eyebrow">// INTRECCIO</p><h3>Ultime posizioni note</h3></div>
+      <button id="positionsRefresh" class="btn-ghost" type="button">RICALCOLA INTRECCIO</button></div>
+      <p class="muted">Posizioni da schede salvate e ultima scansione (indirizzi, IP approssimativi dichiarati, eventi, webcam). Correlazioni spazio-temporali marcate come <strong>ipotesi da verificare</strong>: vicinanza non prova relazione ne' presenza di una persona.</p>
+      <div id="positionsList" class="positions-list"><p class="muted">Nessuna posizione nota: salva schede con coordinate o cerca un indirizzo/IP.</p></div>
+      <h4>Intreccio ultimo risultato</h4>
+      <div id="weaveBox" class="weave-box"><p class="muted">Dopo una ricerca con luogo, qui compaiono posizioni note vicine, webcam nel raggio e notizie recenti nella stessa area, con punteggio spiegato.</p></div>
+    </section>
+  </div>
+
+  <div class="layout">
+    <section class="panel defense-panel" id="defensePanel">
+      <div class="section-head"><div><p class="eyebrow">// DIFESA IP</p><h3>IDS / IPS preliminare</h3></div>
+      <span class="status-pill" id="defenseStatus"><i></i> SOLO DATABASE PUBBLICI</span></div>
+      <p class="muted">Difensivo e preliminare: InternetDB, DNSBL, lista Tor, RDAP/RIPEstat e reputazione opzionale. <strong>Nessuna scansione attiva, nessun exploit, nessun traffico verso l'IP.</strong> Il punteggio e' euristico e spiegato voce per voce.</p>
+      <label for="defenseIp">Indirizzo IP da analizzare</label>
+      <div class="inline-field">
+        <input id="defenseIp" type="text" placeholder="Es. 8.8.8.8" autocomplete="off">
+        <button id="defenseAnalyzeIp" class="btn-primary btn-small" type="button">ANALIZZA IP</button>
+      </div>
+      <p class="form-error" id="defenseError" role="alert"></p>
+      <div id="defenseResult" class="defense-result"><p class="muted">Nessuna analisi IP ancora. Puoi anche cercare un IP nella ricerca unificata: la scheda rischio viene inclusa nei risultati.</p></div>
+      <h4>Checklist hardening (host proprio)</h4>
+      <ul id="hardeningList" class="checklist"><li>Analizza un IP per la checklist mirata su porte e CVE note.</li></ul>
+    </section>
+
+    <section class="panel ids-panel" id="idsPanel">
+      <div class="section-head"><div><p class="eyebrow">// IDS PRELIMINARE</p><h3>Analisi log</h3></div></div>
+      <p class="muted">Incolla o carica un campione di log (SSH, FTP, web): regole per brute force, scansioni, SQLi/XSS/traversal, scanner e picchi per IP. Elaborazione senza conservazione lato server; non incollare segreti o dati personali non necessari.</p>
+      <label for="idsLogText">Campione di log</label>
+      <textarea id="idsLogText" rows="7" placeholder="Es. righe auth.log / access.log da analizzare"></textarea>
+      <div class="case-actions">
+        <button id="idsAnalyze" class="btn-primary btn-small" type="button">ANALIZZA LOG (IDS)</button>
+        <label class="btn-ghost file-label" for="idsLogFile">CARICA FILE LOG</label>
+        <input id="idsLogFile" type="file" accept=".log,.txt,text/plain" hidden>
+        <button id="idsSample" class="btn-ghost" type="button">LOG DI ESEMPIO</button>
+        <button id="idsExportRules" class="btn-ghost" type="button">ESPORTA REGOLE IDS</button>
+      </div>
+      <p class="form-error" id="idsError" role="alert"></p>
+      <div id="idsResult" class="ids-result"><p class="muted">Nessun log analizzato.</p></div>
+      <h4>IPS preliminare · regole manuali</h4>
+      <p class="muted">Genera regole iptables/nftables/pf/Windows/fail2ban da applicare <strong>a mano</strong> sul tuo host dopo test. ARGUS non applica nulla da solo; loopback/LAN esclusi con avviso.</p>
+      <label for="ipsIps">IP da trattare (uno per riga)</label>
+      <textarea id="ipsIps" rows="3" placeholder="203.0.113.10"></textarea>
+      <div class="webcam-controls">
+        <div><label for="ipsAction">Azione</label>
+        <select id="ipsAction"><option value="block">Blocca</option><option value="rate-limit">Rate-limit</option><option value="monitor">Monitora (log)</option></select></div>
+        <div><label for="ipsDuration">Durata (ore)</label>
+        <input id="ipsDuration" type="number" min="1" max="720" value="24"></div>
+        <div><label for="ipsWhitelist">Whitelist (uno per riga)</label>
+        <textarea id="ipsWhitelist" rows="2" placeholder="IP da non bloccare mai"></textarea></div>
+        <div><label for="ipsFormat">Formato anteprima</label>
+        <select id="ipsFormat"><option value="iptables">iptables</option><option value="nftables">nftables</option><option value="pf">pf (macOS)</option><option value="windows">Windows Firewall</option><option value="fail2ban">fail2ban</option></select></div>
+      </div>
+      <div class="case-actions">
+        <button id="ipsGenerate" class="btn-primary btn-small" type="button">GENERA REGOLE IPS</button>
+        <button id="ipsCopy" class="btn-ghost" type="button">COPIA REGOLE</button>
+        <button id="ipsDownload" class="btn-ghost" type="button">SCARICA REGOLE</button>
+      </div>
+      <p class="form-error" id="ipsError" role="alert"></p>
+      <pre id="ipsOutput" class="ai-output">Nessuna regola generata.</pre>
+    </section>
+  </div>
+
+  <div class="layout">
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">// GRAFO ENTITA'</p><h3>Relazioni del caso</h3></div></div>
       <canvas id="graph" class="graph" width="900" height="420"></canvas>
@@ -276,11 +381,11 @@
   </section>
 
   <footer class="footer">
-    <p>ARGUS · MVP di prova · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot) · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
+    <p>ARGUS · MVP di prova · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
   </footer>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

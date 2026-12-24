@@ -20,7 +20,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const USER_AGENT = 'OSINTWorkbench/0.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
+const USER_AGENT = 'ARGUS-OSINT/0.3 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 const LOCAL_AI_BASE_URL = (process.env.LOCAL_AI_BASE_URL || '').replace(/\/+$/, '');
 const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || '';
@@ -792,8 +792,533 @@ function systemConfig() {
   return {
     localAiProxy: { configured: aiProxyConfigured(), model: LOCAL_AI_MODEL || null },
     darkweb: { enabled: ENABLE_DARKWEB, torConfigured: Boolean(parseTorProxy()) },
+    webcams: { windyConfigured: Boolean(WINDY_WEBCAMS_API_KEY), catalogSize: WEBCAM_CATALOG.length },
+    ipDefense: {
+      abuseIpDbConfigured: Boolean(ABUSEIPDB_API_KEY),
+      greyNoiseConfigured: Boolean(GREYNOISE_API_KEY),
+    },
   };
 }
+
+
+/* ---------------- webcam pubbliche lecite (Cento Occhi) ----------------
+   Solo webcam pensate per la visione pubblica: servizi ufficiali di
+   traffico/meteo/turismo e aggregatori leciti. Mai raccolte di telecamere
+   insicure/private, credenziali di default o stream non pubblici. */
+const WINDY_WEBCAMS_API_KEY = process.env.WINDY_WEBCAMS_API_KEY || '';
+const ABUSEIPDB_API_KEY = process.env.ABUSEIPDB_API_KEY || '';
+const GREYNOISE_API_KEY = process.env.GREYNOISE_API_KEY || '';
+
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat);
+  const dLon = toRad(bLon - aLon);
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+function validCoords(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon)
+    && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+}
+
+/* Catalogo curato: URL verificati rispondenti (HTTP 200) il 24/12/2026.
+   lat/lon null = servizio nazionale/aggregatore, non un punto singolo. */
+const WEBCAM_CATALOG = [
+  { id: 'skyline-roma-colosseo', name: 'Roma — Colosseo', place: 'Roma, Lazio', country: 'IT', category: 'turismo', lat: 41.8902, lon: 12.4922, url: 'https://www.skylinewebcams.com/it/webcam/italia/lazio/roma/colosseo.html', source: 'SkylineWebcams' },
+  { id: 'skyline-venezia-san-marco', name: 'Venezia — Piazza San Marco', place: 'Venezia, Veneto', country: 'IT', category: 'turismo', lat: 45.4341, lon: 12.3388, url: 'https://www.skylinewebcams.com/it/webcam/italia/veneto/venezia/piazza-san-marco.html', source: 'SkylineWebcams' },
+  { id: 'skyline-firenze-ponte-vecchio', name: 'Firenze — Ponte Vecchio', place: 'Firenze, Toscana', country: 'IT', category: 'turismo', lat: 43.7680, lon: 11.2531, url: 'https://www.skylinewebcams.com/it/webcam/italia/toscana/firenze/ponte-vecchio.html', source: 'SkylineWebcams' },
+  { id: 'skyline-napoli-vesuvio', name: 'Napoli — Vesuvio', place: 'Napoli, Campania', country: 'IT', category: 'meteo', lat: 40.8214, lon: 14.4260, url: 'https://www.skylinewebcams.com/it/webcam/italia/campania/napoli/vesuvio.html', source: 'SkylineWebcams' },
+  { id: 'skyline-como-lago', name: 'Como — Lago di Como', place: 'Como, Lombardia', country: 'IT', category: 'turismo', lat: 45.8081, lon: 9.0852, url: 'https://www.skylinewebcams.com/it/webcam/italia/lombardia/como/lago-di-como.html', source: 'SkylineWebcams' },
+  { id: 'autostrade-webcam', name: 'Autostrade per l\'Italia — webcam di rete', place: 'Rete autostradale italiana', country: 'IT', category: 'traffico', lat: null, lon: null, url: 'https://www.autostrade.it/it/webcam', source: 'Autostrade per l\'Italia (ufficiale)' },
+  { id: 'cciss', name: 'CCISS — Viaggiare Informati', place: 'Italia', country: 'IT', category: 'traffico', lat: null, lon: null, url: 'https://www.cciss.it/', source: 'CCISS (ufficiale)' },
+  { id: 'meteoam', name: 'MeteoAM — Servizio Meteorologico Aeronautica', place: 'Italia', country: 'IT', category: 'meteo', lat: null, lon: null, url: 'https://www.meteoam.it/', source: 'Aeronautica Militare (ufficiale)' },
+  { id: 'earthcam-london', name: 'London — EarthCam', place: 'Londra, Regno Unito', country: 'GB', category: 'citta', lat: 51.5074, lon: -0.1278, url: 'https://www.earthcam.com/world/england/london/?cam=london', source: 'EarthCam' },
+  { id: 'earthcam-times-square', name: 'New York — Times Square', place: 'New York, USA', country: 'US', category: 'citta', lat: 40.7580, lon: -73.9855, url: 'https://www.earthcam.com/usa/newyork/timessquare/?cam=tsrobo1', source: 'EarthCam' },
+  { id: 'earthcam-paris', name: 'Paris — EarthCam', place: 'Parigi, Francia', country: 'FR', category: 'citta', lat: 48.8566, lon: 2.3522, url: 'https://www.earthcam.com/world/france/paris/?cam=paris', source: 'EarthCam' },
+  { id: 'earthcam-dublin', name: 'Dublin — EarthCam', place: 'Dublino, Irlanda', country: 'IE', category: 'citta', lat: 53.3498, lon: -6.2603, url: 'https://www.earthcam.com/world/ireland/dublin/?cam=dublin', source: 'EarthCam' },
+  { id: 'earthcam-miami', name: 'Miami — EarthCam', place: 'Miami, USA', country: 'US', category: 'citta', lat: 25.7617, lon: -80.1918, url: 'https://www.earthcam.com/usa/florida/miami/?cam=miami', source: 'EarthCam' },
+  { id: 'earthcam-tokyo', name: 'Tokyo — EarthCam', place: 'Tokyo, Giappone', country: 'JP', category: 'citta', lat: 35.6762, lon: 139.6503, url: 'https://www.earthcam.com/world/japan/tokyo/?cam=tokyo', source: 'EarthCam' },
+  { id: 'windy-webcams', name: 'Windy — mappa webcam mondiale', place: 'Mondo', country: '', category: 'aggregatore', lat: null, lon: null, url: 'https://www.windy.com/-Webcams/webcams', source: 'Windy' },
+  { id: 'skyline-home', name: 'SkylineWebcams — catalogo', place: 'Mondo', country: '', category: 'aggregatore', lat: null, lon: null, url: 'https://www.skylinewebcams.com/', source: 'SkylineWebcams' },
+  { id: 'earthcam-home', name: 'EarthCam — catalogo', place: 'Mondo', country: '', category: 'aggregatore', lat: null, lon: null, url: 'https://www.earthcam.com/', source: 'EarthCam' },
+];
+
+function filterWebcams(catalog, { q = '', category = '', country = '', lat = null, lon = null, radiusKm = null } = {}) {
+  const needle = String(q || '').toLowerCase().trim();
+  const hasCenter = validCoords(lat, lon);
+  return catalog
+    .map((w) => ({
+      ...w,
+      distanceKm: hasCenter && validCoords(w.lat, w.lon)
+        ? Math.round(haversineKm(lat, lon, w.lat, w.lon) * 10) / 10 : null,
+    }))
+    .filter((w) => {
+      if (category && w.category !== category) return false;
+      if (country && w.country !== String(country).toUpperCase()) return false;
+      if (needle && !`${w.name} ${w.place} ${w.category} ${w.source}`.toLowerCase().includes(needle)) return false;
+      if (hasCenter && radiusKm) {
+        if (w.distanceKm === null || w.distanceKm > radiusKm) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
+      if (a.distanceKm !== null) return -1;
+      if (b.distanceKm !== null) return 1;
+      return a.name.localeCompare(b.name);
+    });
+}
+
+async function fetchJsonHeaders(url, headers, { timeoutMs = 12000 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal, redirect: 'follow',
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...headers },
+    });
+    const text = await readLimitedText(res);
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { /* corpo non JSON */ }
+    if (!res.ok) throw new Error(`HTTP ${res.status} dalla fonte`);
+    return data;
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error(`timeout dopo ${Math.round(timeoutMs / 1000)}s: fonte lenta, riprova`);
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
+function mapWindyWebcams(data) {
+  const list = Array.isArray(data && data.webcams) ? data.webcams : [];
+  return list.map((w) => {
+    const loc = w.location || {};
+    const images = w.images || {};
+    const current = images.current || {};
+    const player = w.player || {};
+    const urls = w.urls || {};
+    return {
+      id: `windy-${w.webcamId || w.id || ''}`,
+      name: w.title || 'Webcam Windy',
+      place: [loc.city, loc.region, loc.country].filter(Boolean).join(', '),
+      country: loc.country_code || '',
+      category: 'windy',
+      lat: Number.isFinite(Number(loc.latitude)) ? Number(loc.latitude) : null,
+      lon: Number.isFinite(Number(loc.longitude)) ? Number(loc.longitude) : null,
+      url: safeHttpUrl(urls.detail || urls.provider
+        || (w.webcamId ? `https://www.windy.com/webcams/${w.webcamId}` : null)),
+      imageUrl: safeHttpUrl(current.preview || current.thumbnail || null),
+      embedUrl: safeHttpUrl((player.live && player.live.embed) || (player.day && player.day.embed) || null),
+      source: 'Windy Webcams API',
+      lastUpdatedOn: w.lastUpdatedOn || null,
+      status: w.status || null,
+    };
+  }).filter((w) => w.url);
+}
+
+async function windyWebcams({ lat = null, lon = null, radiusKm = 50, country = '', limit = 24 } = {}) {
+  if (!WINDY_WEBCAMS_API_KEY) {
+    return {
+      status: 'ready', items: [],
+      detail: 'Chiave Windy non configurata: crea una chiave gratuita su api.windy.com/keys e impostala come env WINDY_WEBCAMS_API_KEY su Render (Environment). Catalogo curato e pivot restano disponibili.',
+    };
+  }
+  const params = new URLSearchParams({
+    include: 'images,location,player,urls',
+    limit: String(Math.min(50, Math.max(1, limit))),
+  });
+  if (validCoords(lat, lon)) {
+    params.set('nearby', `${lat},${lon},${Math.min(250, Math.max(1, radiusKm || 50))}`);
+  }
+  if (/^[A-Za-z]{2}$/.test(String(country || ''))) params.set('countries', String(country).toUpperCase());
+  const url = `https://api.windy.com/webcams/api/v3/webcams?${params.toString()}`;
+  const cacheKey = `windy:${url}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const data = await fetchJsonHeaders(url, { 'x-windy-api-key': WINDY_WEBCAMS_API_KEY });
+  const out = { status: 'ok', items: mapWindyWebcams(data), detail: 'Anteprime Windy con token a scadenza breve: ricarica per aggiornarle.' };
+  cacheSet(cacheKey, out);
+  return out;
+}
+
+function webcamPivots(q) {
+  const term = String(q || '').trim();
+  return [
+    ['Windy Webcams (mappa)', 'https://www.windy.com/-Webcams/webcams'],
+    ['SkylineWebcams (ricerca)', term
+      ? `https://www.skylinewebcams.com/it/ricerca.html?q=${enc(term)}`
+      : 'https://www.skylinewebcams.com/'],
+    ['EarthCam (ricerca)', term
+      ? `https://www.earthcam.com/search/ft_search.php?term=${enc(term)}`
+      : 'https://www.earthcam.com/'],
+  ].map(([label, url]) => ({
+    id: `pivot-${label}`, name: label, place: term || 'Mondo', country: '',
+    category: 'pivot', lat: null, lon: null, url, source: 'Aggregatore lecito (pivot)',
+    distanceKm: null,
+  }));
+}
+
+async function webcamsSearch(params) {
+  const catalog = filterWebcams(WEBCAM_CATALOG, params);
+  let windy = { status: 'ready', items: [], detail: '' };
+  try {
+    windy = await windyWebcams(params);
+    if (params.q) {
+      const needle = String(params.q).toLowerCase();
+      windy.items = windy.items.filter((w) => `${w.name} ${w.place}`.toLowerCase().includes(needle));
+    }
+    windy.items = filterWebcams(windy.items, { lat: params.lat, lon: params.lon, radiusKm: null });
+  } catch (err) {
+    windy = { status: 'error', items: [], detail: String(err.message || err) };
+  }
+  return {
+    collectedAt: nowIso(),
+    center: validCoords(params.lat, params.lon) ? { lat: params.lat, lon: params.lon, radiusKm: params.radiusKm || null } : null,
+    catalog, windy, pivots: webcamPivots(params.q),
+    limits: [
+      'Solo webcam pubbliche pensate per la visione pubblica (traffico, meteo, turismo, aggregatori leciti).',
+      'Niente raccolte di telecamere insicure/private, credenziali di default o stream non destinati al pubblico.',
+      'Le anteprime appartengono ai rispettivi gestori: la visione avviene sui loro siti/embed secondo i loro termini.',
+    ],
+  };
+}
+
+/* ---------------- Difesa IP: IDS/IPS preliminare (difensivo) ----------------
+   Nessuna scansione attiva di terzi: solo database pubblici di reputazione
+   (InternetDB, RDAP/RIPEstat, DNSBL, liste Tor) e analisi locale di log. */
+const SENSITIVE_PORTS = {
+  21: ['FTP', 12], 22: ['SSH', 8], 23: ['Telnet', 25], 25: ['SMTP', 6],
+  53: ['DNS', 3], 69: ['TFTP', 15], 111: ['RPCbind', 12], 135: ['MS-RPC', 15],
+  139: ['NetBIOS', 15], 445: ['SMB', 22], 1433: ['MSSQL', 22], 1521: ['Oracle DB', 20],
+  2049: ['NFS', 16], 2375: ['Docker API non cifrata', 30], 3306: ['MySQL', 22],
+  3389: ['RDP', 22], 5432: ['PostgreSQL', 20], 5900: ['VNC', 24],
+  6379: ['Redis', 26], 8080: ['HTTP alternativo', 5], 8443: ['HTTPS alternativo', 4],
+  9200: ['Elasticsearch', 24], 11211: ['Memcached', 22], 27017: ['MongoDB', 24],
+};
+function ipRiskScore({ ports = [], vulns = [], tags = [], dnsblListed = [], torExit = false, abuseScore = null } = {}) {
+  const factors = [];
+  let score = 0;
+  const add = (points, label) => { if (points > 0) { score += points; factors.push({ points, label }); } };
+  for (const port of ports) {
+    const known = SENSITIVE_PORTS[port];
+    if (known) add(known[1], `Porta sensibile esposta ${port}/${known[0]} (+${known[1]})`);
+  }
+  const otherPorts = ports.filter((p) => !SENSITIVE_PORTS[p] && ![80, 443].includes(p));
+  if (otherPorts.length > 6) add(Math.min(12, otherPorts.length), `Molte porte aperte (${ports.length} totali) (+${Math.min(12, otherPorts.length)})`);
+  if (vulns.length) add(Math.min(35, vulns.length * 9), `${vulns.length} CVE note associate ai servizi (${vulns.slice(0, 4).join(', ')}${vulns.length > 4 ? '…' : ''})`);
+  if (dnsblListed.length) add(Math.min(30, dnsblListed.length * 14), `Presente in DNSBL pubbliche: ${dnsblListed.join(', ')}`);
+  if (torExit) add(10, 'Nodo di uscita Tor noto (+10): traffico anonimo, non prova di abuso');
+  const tagSet = tags.map((t) => String(t).toLowerCase());
+  if (tagSet.some((t) => /vpn|proxy/.test(t))) add(8, 'Tag VPN/proxy secondo InternetDB (+8)');
+  if (tagSet.some((t) => /hosting|cloud|datacenter/.test(t))) add(4, 'IP di hosting/cloud (+4): comune per servizi legittimi');
+  if (typeof abuseScore === 'number' && abuseScore > 0) {
+    add(Math.round(abuseScore / 3), `AbuseIPDB confidence ${abuseScore}%`);
+  }
+  score = Math.min(100, score);
+  const level = score >= 65 ? 'alto' : score >= 40 ? 'medio-alto' : score >= 20 ? 'medio' : score >= 8 ? 'basso' : 'minimo';
+  if (!factors.length) factors.push({ points: 0, label: 'Nessun segnale di rischio dai database pubblici consultati (non e una garanzia).' });
+  return { score, level, factors };
+}
+function hardeningChecklist({ ports = [], vulns = [] } = {}) {
+  const out = [];
+  for (const port of ports) {
+    const known = SENSITIVE_PORTS[port];
+    if (known) out.push(`Valuta di chiudere/filtrare la porta ${port}/${known[0]} o limitarla a IP fidati/VPN, con autenticazione forte.`);
+  }
+  if (vulns.length) out.push(`Aggiorna i servizi associati alle CVE note (${vulns.slice(0, 6).join(', ')}): verifica versioni reali prima di concludere che siano sfruttabili.`);
+  out.push('Mantieni sistema e servizi aggiornati; disattiva servizi non necessari.');
+  out.push('Firewall con policy di default deny in ingresso; apri solo le porte indispensabili.');
+  out.push('Accessi amministrativi solo via VPN/chiavi, MFA dove possibile, log centralizzati e alert su brute force.');
+  out.push('Backup offline testati e piano di ripristino: la prevenzione senza recupero e meta difesa.');
+  return [...new Set(out)].slice(0, 14);
+}
+
+async function internetDb(ip) {
+  if (net.isIP(ip) !== 4) return { status: 'ready', detail: 'InternetDB copre IPv4: per IPv6 restano RDAP/RIPEstat.', data: null };
+  const data = await cachedJson(`https://internetdb.shodan.io/${enc(ip)}`, { timeoutMs: 12000 });
+  return { status: 'ok', detail: 'Snapshot settimanale Shodan, nessuna scansione attiva da ARGUS.', data };
+}
+async function ipGeolocation(ip) {
+  const data = await cachedJson(
+    `https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=${enc(ip)}`,
+    { timeoutMs: 12000 },
+  );
+  const resources = (data.data && data.data.located_resources) || [];
+  const loc = resources[0] && resources[0].locations && resources[0].locations[0];
+  if (!loc || !validCoords(Number(loc.latitude), Number(loc.longitude))) return null;
+  return {
+    lat: Number(loc.latitude), lon: Number(loc.longitude),
+    country: loc.country || null, city: loc.city || null,
+    source: 'RIPEstat / MaxMind Geo Lite (approssimativa, spesso centro Paese/rete)',
+  };
+}
+const DNSBL_ZONES = [
+  ['Spamhaus ZEN', 'zen.spamhaus.org'],
+  ['SpamCop', 'bl.spamcop.net'],
+  ['SORBS', 'dnsbl.sorbs.net'],
+  ['Barracuda', 'b.barracudacentral.org'],
+];
+async function dnsblCheck(ip) {
+  if (net.isIP(ip) !== 4) return [];
+  const reversed = ip.split('.').reverse().join('.');
+  const out = [];
+  for (const [name, zone] of DNSBL_ZONES) {
+    try {
+      const answers = await dns.resolve4(`${reversed}.${zone}`);
+      const codes = answers.filter((a) => a.startsWith('127.'));
+      const blocked = codes.some((a) => a.startsWith('127.255.255.'));
+      out.push({
+        name, zone,
+        status: blocked ? 'unknown' : codes.length ? 'listed' : 'unknown',
+        detail: blocked
+          ? 'La lista ha rifiutato la query (resolver pubblico): esito ignoto, non pulito.'
+          : codes.length ? `Risposta ${codes.join(', ')}` : 'Risposta non standard: esito ignoto.',
+      });
+    } catch (err) {
+      const code = err && err.code;
+      out.push({
+        name, zone,
+        status: code === 'ENOTFOUND' || code === 'ENODATA' ? 'clean' : 'unknown',
+        detail: code === 'ENOTFOUND' || code === 'ENODATA'
+          ? 'Non presente nella lista al momento della query.'
+          : `Query non riuscita (${code || err.message}): esito ignoto.`,
+      });
+    }
+  }
+  return out;
+}
+async function torExitCheck(ip) {
+  const text = await cachedText('https://check.torproject.org/torbulkexitlist', { timeoutMs: 15000 });
+  return text.split(/\s+/).includes(ip);
+}
+async function abuseIpDb(ip) {
+  if (!ABUSEIPDB_API_KEY) return { status: 'ready', detail: 'Chiave AbuseIPDB non configurata (env ABUSEIPDB_API_KEY, gratuita).', data: null };
+  const data = await fetchJsonHeaders(
+    `https://api.abuseipdb.com/api/v2/check?ipAddress=${enc(ip)}&maxAgeInDays=90`,
+    { Key: ABUSEIPDB_API_KEY },
+  );
+  return { status: 'ok', detail: 'Segnalazioni community ultimi 90 giorni.', data: data.data || null };
+}
+async function greyNoise(ip) {
+  if (!GREYNOISE_API_KEY) return { status: 'ready', detail: 'Chiave GreyNoise non configurata (env GREYNOISE_API_KEY).', data: null };
+  try {
+    const data = await fetchJsonHeaders(
+      `https://api.greynoise.io/v3/community/${enc(ip)}`,
+      { key: GREYNOISE_API_KEY },
+    );
+    return { status: 'ok', detail: 'Osservazioni GreyNoise community.', data };
+  } catch (err) {
+    if (/HTTP 404/.test(String(err.message))) {
+      return { status: 'ok', detail: 'IP non osservato da GreyNoise community.', data: { noise: false } };
+    }
+    throw err;
+  }
+}
+
+async function analyzeIpDefense(ip) {
+  const connectors = [];
+  const grab = async (name, fn, fallback) => {
+    try {
+      const value = await fn();
+      connectors.push({ name, status: value && value.status ? value.status : 'ok', detail: (value && value.detail) || '' });
+      return value;
+    } catch (err) {
+      connectors.push({ name, status: 'error', detail: String(err.message || err) });
+      return fallback;
+    }
+  };
+  const [idb, geo, dnsbl, torExit, abuse, grey, reverse] = await Promise.all([
+    grab('Shodan InternetDB', () => internetDb(ip), { data: null }),
+    grab('Geolocalizzazione RIPEstat', async () => {
+      const g = await ipGeolocation(ip);
+      return g ? { status: 'ok', detail: 'Approssimativa: non identifica una persona.', geo: g }
+        : { status: 'ready', detail: 'Nessuna posizione approssimativa restituita.', geo: null };
+    }, { geo: null }),
+    grab('DNSBL pubbliche', async () => {
+      const rows = await dnsblCheck(ip);
+      return { status: 'ok', detail: rows.map((r) => `${r.name}: ${r.status}`).join(' · '), rows };
+    }, { rows: [] }),
+    grab('Lista Tor exit', async () => {
+      const listed = await torExitCheck(ip);
+      return { status: 'ok', detail: listed ? 'Presente nella lista ufficiale Tor exit.' : 'Non presente nella lista Tor exit.', listed };
+    }, { listed: false }),
+    grab('AbuseIPDB', () => abuseIpDb(ip), { data: null }),
+    grab('GreyNoise', () => greyNoise(ip), { data: null }),
+    grab('Reverse DNS', async () => {
+      const names = await dns.reverse(ip).catch(() => []);
+      return { status: 'ok', detail: names.join(', ') || 'Nessun PTR.', names };
+    }, { names: [] }),
+  ]);
+  const idbData = (idb && idb.data) || {};
+  const ports = Array.isArray(idbData.ports) ? idbData.ports : [];
+  const vulns = Array.isArray(idbData.vulns) ? idbData.vulns : [];
+  const tags = Array.isArray(idbData.tags) ? idbData.tags : [];
+  const dnsblRows = (dnsbl && dnsbl.rows) || [];
+  const listed = dnsblRows.filter((r) => r.status === 'listed').map((r) => r.name);
+  const abuseScore = abuse && abuse.data && typeof abuse.data.abuseConfidenceScore === 'number'
+    ? abuse.data.abuseConfidenceScore : null;
+  const risk = ipRiskScore({ ports, vulns, tags, dnsblListed: listed, torExit: Boolean(torExit && torExit.listed), abuseScore });
+  return {
+    ip, collectedAt: nowIso(), connectors,
+    internetDb: {
+      ports, vulns, tags,
+      hostnames: idbData.hostnames || [], cpes: idbData.cpes || [],
+    },
+    geo: (geo && geo.geo) || null,
+    dnsbl: dnsblRows,
+    torExit: Boolean(torExit && torExit.listed),
+    abuseIpDb: (abuse && abuse.data) || null,
+    greyNoise: (grey && grey.data) || null,
+    reverseDns: (reverse && reverse.names) || [],
+    risk, hardening: hardeningChecklist({ ports, vulns }),
+    limits: [
+      'Analisi preliminare e difensiva da database pubblici: nessuna scansione attiva, nessun exploit, nessun traffico verso l\'IP.',
+      'InternetDB e uno snapshot settimanale: porte/CVE possono essere cambiate; le CVE sono inferite da banner/versioni.',
+      'Punteggio euristico spiegato voce per voce: non e un verdetto di colpevolezza ne una garanzia di sicurezza.',
+    ],
+  };
+}
+
+/* IDS preliminare: analisi locale di log incollati/caricati. Nessuna
+   conservazione lato server: il testo viene elaborato e scartato. */
+const IDS_RULES = [
+  { id: 'ssh-bruteforce', label: 'Brute force SSH', severity: 'alta', test: (l) => /sshd/i.test(l) && /(failed password|authentication failure|invalid user)/i.test(l) },
+  { id: 'ftp-bruteforce', label: 'Brute force FTP', severity: 'alta', test: (l) => /(ftp|vsftpd|proftpd)/i.test(l) && /(530|login incorrect|authentication failed|failed login)/i.test(l) },
+  { id: 'web-sqli', label: 'Tentativo SQL injection', severity: 'alta', test: (l) => /(union\s+(all\s+)?select|or\s+1\s*=\s*1|information_schema|sleep\s*\(\s*\d|benchmark\s*\(|'\s*--)/i.test(l) },
+  { id: 'web-xss', label: 'Tentativo XSS', severity: 'media', test: (l) => /(<script|%3cscript|onerror\s*=|javascript:|alert\s*\()/i.test(l) },
+  { id: 'web-traversal', label: 'Path traversal / file sensibili', severity: 'alta', test: (l) => /(\.\.\/|\.\.\\|%2e%2e|etc\/passwd|wp-config|\.env\b|phpmyadmin)/i.test(l) },
+  { id: 'web-scan-404', label: 'Scansione web (404/403 ripetuti)', severity: 'media', test: (l) => /"(GET|POST|HEAD)\s+\S+\s+HTTP\/[0-9.]+"\s+(404|403)\b/.test(l) },
+  { id: 'scanner-ua', label: 'User-agent da scanner noto', severity: 'media', test: (l) => /(nmap|masscan|zgrab|nikto|sqlmap|hydra|gobuster|dirbuster|wpscan|nuclei)/i.test(l) },
+  { id: 'auth-fail-generic', label: 'Autenticazioni fallite', severity: 'media', test: (l) => /(failed login|login failed|invalid credentials|401\b.*(login|auth))/i.test(l) },
+];
+function extractIps(line) {
+  const found = String(line).match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [];
+  return [...new Set(found.filter((ip) => net.isIP(ip) === 4))];
+}
+function analyzeLogText(text, { maxLines = 20000 } = {}) {
+  const lines = String(text || '').split(/\r?\n/).slice(0, maxLines);
+  const alertsByKey = new Map();
+  const perIp = new Map();
+  let matched = 0;
+  lines.forEach((line, index) => {
+    if (!line.trim()) return;
+    const ips = extractIps(line);
+    for (const ip of ips) perIp.set(ip, (perIp.get(ip) || 0) + 1);
+    for (const rule of IDS_RULES) {
+      if (!rule.test(line)) continue;
+      matched += 1;
+      const ip = ips[0] || 'sconosciuto';
+      const key = `${rule.id}|${ip}`;
+      const current = alertsByKey.get(key) || {
+        rule: rule.id, label: rule.label, severity: rule.severity, ip,
+        count: 0, firstLine: index + 1, evidence: line.slice(0, 300),
+      };
+      current.count += 1;
+      if (current.count >= 10 && current.severity === 'media') current.severity = 'alta';
+      if (current.count >= 50) current.severity = 'critica';
+      alertsByKey.set(key, current);
+    }
+  });
+  const spikes = [...perIp.entries()]
+    .filter(([, count]) => count >= 100)
+    .map(([ip, count]) => ({
+      rule: 'ip-spike', label: 'Picco di richieste da singolo IP', severity: count >= 500 ? 'alta' : 'media',
+      ip, count, firstLine: null, evidence: `${count} righe con questo IP nel campione analizzato.`,
+    }));
+  const alerts = [...alertsByKey.values(), ...spikes]
+    .sort((a, b) => b.count - a.count).slice(0, 100);
+  const severityOrder = { critica: 4, alta: 3, media: 2, bassa: 1 };
+  const maxSeverity = alerts.reduce(
+    (m, a) => (severityOrder[a.severity] > severityOrder[m] ? a.severity : m), 'bassa',
+  );
+  return {
+    linesAnalyzed: lines.length, matchedLines: matched,
+    uniqueIps: perIp.size, maxSeverity: alerts.length ? maxSeverity : 'nessuna',
+    alerts,
+    topIps: [...perIp.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20)
+      .map(([ip, count]) => ({ ip, count })),
+    rules: IDS_RULES.map(({ id, label, severity }) => ({ id, label, severity })),
+    note: 'Analisi preliminare a regole su campione fornito dall\'utente: verifica sempre il contesto prima di bloccare un IP.',
+  };
+}
+
+/* IPS preliminare: genera regole da applicare MANUALMENTE. ARGUS non
+   applica nulla da solo, tantomeno su Render. */
+function isPrivateOrLoopback(ip) {
+  if (net.isIP(ip) === 4) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254) || a === 0;
+  }
+  const s = String(ip).toLowerCase();
+  return s === '::1' || s.startsWith('fe80:') || s.startsWith('fc') || s.startsWith('fd');
+}
+function generateIpsRules({ ips = [], action = 'block', durationHours = 24, whitelist = [] } = {}) {
+  const cleanIps = [...new Set((Array.isArray(ips) ? ips : [])
+    .map((ip) => String(ip).trim()).filter((ip) => net.isIP(ip)))].slice(0, 200);
+  const safeWhitelist = new Set((Array.isArray(whitelist) ? whitelist : [])
+    .map((ip) => String(ip).trim()).filter((ip) => net.isIP(ip)));
+  const warnings = [];
+  const targets = [];
+  for (const ip of cleanIps) {
+    if (safeWhitelist.has(ip)) { warnings.push(`${ip}: in whitelist, escluso dalle regole.`); continue; }
+    if (isPrivateOrLoopback(ip)) {
+      warnings.push(`${ip}: loopback/LAN — NON incluso. Bloccare la rete locale puo chiuderti fuori: gestiscilo a mano se davvero serve.`);
+      continue;
+    }
+    targets.push(ip);
+  }
+  const act = ['block', 'rate-limit', 'monitor'].includes(action) ? action : 'block';
+  const hours = Math.min(24 * 30, Math.max(1, Number(durationHours) || 24));
+  const v4 = targets.filter((ip) => net.isIP(ip) === 4);
+  const header = [
+    `# ARGUS IPS preliminare — azione: ${act} · durata consigliata: ${hours}h · generato ${nowIso()}`,
+    '# REGOLE DA APPLICARE MANUALMENTE sul tuo host/firewall, dopo test.',
+    '# ARGUS non applica regole da solo. Conserva un accesso di emergenza (console/VPN).',
+    '',
+  ];
+  const iptables = [...header];
+  const nftables = [...header, 'table inet argus {', '  set blocklist { type ipv4_addr; flags timeout; }', '}'];
+  const pf = [...header];
+  const windows = [...header];
+  const fail2ban = [...header, '[argus-ips]', 'enabled = true', `bantime = ${hours * 3600}`, 'findtime = 600', 'maxretry = 5', ''];
+  for (const ip of v4) {
+    if (act === 'block') {
+      iptables.push(`iptables -I INPUT -s ${ip} -j DROP  # rimuovi con: iptables -D INPUT -s ${ip} -j DROP`);
+      nftables.push(`nft add element inet argus blocklist { ${ip} timeout ${hours}h }`);
+      pf.push(`block drop in quick from ${ip} to any`);
+      windows.push(`New-NetFirewallRule -DisplayName "ARGUS block ${ip}" -Direction Inbound -RemoteAddress ${ip} -Action Block`);
+    } else if (act === 'rate-limit') {
+      iptables.push(`iptables -I INPUT -s ${ip} -m conntrack --ctstate NEW -m limit --limit 10/min --limit-burst 20 -j ACCEPT`);
+      iptables.push(`iptables -A INPUT -s ${ip} -m conntrack --ctstate NEW -j DROP`);
+      nftables.push(`# ${ip}: applica un limit nel chain input, es. ip saddr ${ip} ct state new limit rate over 10/minute drop`);
+      pf.push(`pass in quick proto tcp from ${ip} to any port { 22 80 443 } flags S/SA keep state (max-src-conn-rate 10/60, overload <argus> flush global)`);
+      windows.push(`# ${ip}: Windows Firewall non ha rate-limit nativo semplice: valuta blocco temporaneo o WAF/reverse proxy.`);
+    } else {
+      iptables.push(`iptables -I INPUT -s ${ip} -j LOG --log-prefix "ARGUS-MONITOR " --log-level 4`);
+      nftables.push(`# ${ip}: monitora con: nft add rule inet filter input ip saddr ${ip} log prefix "ARGUS-MONITOR "`);
+      pf.push(`pass in log quick from ${ip} to any`);
+      windows.push(`# ${ip}: abilita logging Windows Firewall e monitora, nessun blocco.`);
+    }
+    fail2ban.push(`# ban manuale: fail2ban-client set argus-ips banip ${ip}`);
+  }
+  if (!v4.length) {
+    const note = '# Nessun IP pubblico valido da bloccare (controlla whitelist e indirizzi LAN esclusi).';
+    iptables.push(note); nftables.push(note); pf.push(note); windows.push(note);
+  }
+  return {
+    action: act, durationHours: hours, targets, warnings,
+    rules: {
+      iptables: iptables.join('\n'),
+      nftables: nftables.join('\n'),
+      pf: pf.join('\n'),
+      windows: windows.join('\n'),
+      fail2ban: fail2ban.join('\n'),
+    },
+    note: 'Regole preliminari da testare su host proprio o autorizzato. Verifica whitelist, servizi legittimi e accesso di emergenza prima di applicarle.',
+  };
+}
+
 
 /* ---------------- orchestrazione ricerca ---------------- */
 async function runSearch(query, requestedType) {
@@ -853,8 +1378,56 @@ async function runSearch(query, requestedType) {
     summary = `Registro di assegnazione e rete (ASN/prefisso) per ${query}. La geolocalizzazione IP e' approssimativa e non identifica una persona.`;
     await step('RDAP', () => rdap('ip', query.trim()));
     await step('RIPEstat', () => ripeStat(query.trim()));
+    await step('Difesa IP (IDS preliminare)', async () => {
+      const d = await analyzeIpDefense(query.trim());
+      const cards = [result({
+        title: `Rischio IP preliminare: ${d.risk.score}/100 (${d.risk.level})`,
+        kind: 'inference', source: 'ARGUS Difesa IP (database pubblici)',
+        confidence: 65,
+        confidenceReason: 'Punteggio euristico da InternetDB, DNSBL, Tor exit e reputazione: spiegato voce per voce, non un verdetto.',
+        description: d.risk.factors.map((f) => `• ${f.label}`).join('\n'),
+        meta: { risk: d.risk, defense: d, ...(d.geo ? { lat: d.geo.lat, lon: d.geo.lon, geoApprox: true } : {}) },
+      })];
+      if (d.internetDb.ports.length || d.internetDb.vulns.length) {
+        cards.push(result({
+          title: `Porte note: ${d.internetDb.ports.join(', ') || 'nessuna'}${d.internetDb.vulns.length ? ` · CVE: ${d.internetDb.vulns.join(', ')}` : ''}`,
+          kind: 'fact', source: 'Shodan InternetDB (snapshot settimanale)',
+          sourceUrl: `https://internetdb.shodan.io/${enc(query.trim())}`,
+          confidence: 78,
+          confidenceReason: 'Osservazioni Shodan gia raccolte: nessuna scansione attiva da ARGUS, dati possono essere cambiati.',
+          description: [
+            d.internetDb.hostnames.length ? `Hostname: ${d.internetDb.hostnames.join(', ')}` : '',
+            d.internetDb.tags.length ? `Tag: ${d.internetDb.tags.join(', ')}` : '',
+            d.reverseDns.length ? `Reverse DNS: ${d.reverseDns.join(', ')}` : '',
+          ].filter(Boolean).join('\n'),
+          meta: { ports: d.internetDb.ports, vulns: d.internetDb.vulns, tags: d.internetDb.tags },
+        }));
+      }
+      cards.push(result({
+        title: `DNSBL/Tor: ${d.dnsbl.map((r) => `${r.name}=${r.status}`).join(' · ')} · Tor exit: ${d.torExit ? 'si' : 'no'}`,
+        kind: 'fact', source: 'DNSBL pubbliche + lista Tor Project',
+        confidence: 82,
+        confidenceReason: 'Query DNS e lista ufficiale al momento della ricerca; unknown = lista che rifiuta la query, non pulizia.',
+        description: d.dnsbl.map((r) => `${r.name}: ${r.status} — ${r.detail}`).join('\n'),
+        meta: { dnsbl: d.dnsbl, torExit: d.torExit },
+      }));
+      if (d.geo) {
+        cards.push(result({
+          title: `Posizione approssimativa IP: ${[d.geo.city, d.geo.country].filter(Boolean).join(', ') || 'Paese/rete'} (${d.geo.lat}, ${d.geo.lon})`,
+          kind: 'inference', source: d.geo.source,
+          confidence: 45,
+          confidenceReason: 'Geolocalizzazione IP approssimativa, spesso centro della rete/Paese: non identifica persona ne indirizzo.',
+          description: 'Usata solo per intreccio con webcam/notizie vicine, marcata come approssimativa.',
+          meta: { lat: d.geo.lat, lon: d.geo.lon, geoApprox: true, country: d.geo.country },
+        }));
+      }
+      return cards;
+    });
     results.push(...searchPivots(query.trim(), [
       ['RIPEstat', `https://stat.ripe.net/${enc(query.trim())}`],
+      ['Shodan InternetDB', `https://internetdb.shodan.io/${enc(query.trim())}`],
+      ['AbuseIPDB', `https://www.abuseipdb.com/check/${enc(query.trim())}`],
+      ['GreyNoise', `https://viz.greynoise.io/ip/${enc(query.trim())}`],
     ]));
     limits.push('Un IP identifica una connessione/rete, non una persona: NAT, VPN e IP dinamici rendono l\'attribuzione inaffidabile.');
   } else if (type === 'address') {
@@ -992,7 +1565,7 @@ async function dashboard() {
     }));
     out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'ok' });
   } catch (e) { out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'error', detail: String(e.message || e) }); }
-  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl']) {
+  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl', 'Webcam pubbliche (catalogo/Windy)', 'Difesa IP (InternetDB/DNSBL/Tor)']) {
     out.connectors.push({ name, status: 'ready' });
   }
   return out;
@@ -1009,7 +1582,8 @@ function securityHeaders(res) {
     "default-src 'self'",
     "script-src 'self' https://unpkg.com",
     "style-src 'self' https://unpkg.com",
-    "img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com",
+    "img-src 'self' data: https: https://*.tile.openstreetmap.org https://unpkg.com",
+    "frame-src https://webcams.windy.com https://www.windy.com",
     // connect-src ampio per l'IA locale browser-diretta configurata dall'utente
     // (loopback/LAN HTTPS): l'escaping integrale dei contenuti resta la difesa XSS.
     "connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*",
@@ -1083,6 +1657,61 @@ const server = http.createServer(async (req, res) => {
         try { return sendJson(res, 200, await aiProxyFetch('/chat/completions', { method: 'POST', body: payload })); }
         catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
       }
+      if (pathname === '/api/webcams' && req.method === 'GET') {
+        if (apiRateLimited(clientIp(req), 'webcams', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe richieste webcam: riprova tra un minuto.' });
+        const num = (key) => {
+          const v = url.searchParams.get(key);
+          const n = v === null || v === '' ? null : Number(v);
+          return Number.isFinite(n) ? n : null;
+        };
+        const lat = num('lat'); const lon = num('lon');
+        if ((lat === null) !== (lon === null) || (lat !== null && !validCoords(lat, lon))) {
+          return sendJson(res, 400, { error: 'Coordinate non valide: lat -90..90, lon -180..180.' });
+        }
+        const radiusKm = num('radius');
+        if (radiusKm !== null && (radiusKm < 1 || radiusKm > 500)) {
+          return sendJson(res, 400, { error: 'Raggio non valido: 1..500 km.' });
+        }
+        return sendJson(res, 200, await webcamsSearch({
+          q: String(url.searchParams.get('q') || '').slice(0, 120),
+          category: String(url.searchParams.get('category') || '').slice(0, 40),
+          country: String(url.searchParams.get('country') || '').slice(0, 2),
+          lat, lon, radiusKm,
+        }));
+      }
+      if (pathname === '/api/geocode' && req.method === 'GET') {
+        if (apiRateLimited(clientIp(req), 'geocode', 30, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe geocodifiche: riprova tra un minuto.' });
+        const q = String(url.searchParams.get('q') || '').trim().slice(0, 160);
+        if (!q) return sendJson(res, 400, { error: 'Query vuota.' });
+        try {
+          const places = await nominatimSearch(q);
+          const first = places.find((p) => p.meta && validCoords(p.meta.lat, p.meta.lon));
+          return sendJson(res, 200, first
+            ? { ok: true, lat: first.meta.lat, lon: first.meta.lon, label: first.title, source: first.source, confidence: first.confidence }
+            : { ok: false, error: 'Luogo non geocodificato da Nominatim.' });
+        } catch (err) {
+          return sendJson(res, 502, { error: String(err.message || err) });
+        }
+      }
+      if (pathname === '/api/defense/ip' && req.method === 'POST') {
+        if (apiRateLimited(clientIp(req), 'defense', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe analisi IP: riprova tra un minuto.' });
+        const body = await readBody(req);
+        const ip = String(body.ip || '').trim();
+        if (!net.isIP(ip)) return sendJson(res, 400, { error: 'Indirizzo IP non valido.' });
+        return sendJson(res, 200, await analyzeIpDefense(ip));
+      }
+      if (pathname === '/api/defense/analyze-log' && req.method === 'POST') {
+        if (apiRateLimited(clientIp(req), 'defense', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe analisi log: riprova tra un minuto.' });
+        const body = await readBody(req, 512 * 1024);
+        const text = String(body.text || '');
+        if (!text.trim()) return sendJson(res, 400, { error: 'Log vuoto: incolla o carica un campione di log.' });
+        if (text.length > 400000) return sendJson(res, 400, { error: 'Log troppo grande: massimo 400.000 caratteri per analisi.' });
+        return sendJson(res, 200, analyzeLogText(text));
+      }
+      if (pathname === '/api/defense/rules' && req.method === 'POST') {
+        const body = await readBody(req);
+        return sendJson(res, 200, generateIpsRules(body || {}));
+      }
       if (pathname === '/api/dashboard') return sendJson(res, 200, await dashboard());
       if (pathname === '/api/search' && req.method === 'POST') {
         if (apiRateLimited(clientIp(req), 'search', 90, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe ricerche: riprova tra un minuto.' });
@@ -1125,4 +1754,7 @@ module.exports = {
   server, detectType, analyzePhone, analyzePlate, validateOnion, safeHttpUrl,
   normalizeAiBaseUrl, validateAiChatBody, mapArchiveDocs, mapOpenAlexWorks,
   mapCrossrefItems, mapCommonCrawlRows, systemConfig,
+  haversineKm, validCoords, WEBCAM_CATALOG, filterWebcams, mapWindyWebcams,
+  ipRiskScore, hardeningChecklist, analyzeLogText, generateIpsRules,
+  isPrivateOrLoopback, analyzeIpDefense, webcamsSearch,
 };

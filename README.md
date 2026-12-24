@@ -2,7 +2,7 @@
 
 > Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
 
-Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
@@ -24,12 +24,14 @@ Variabili ambiente (vedi `.env.example`):
 | `PORT` / `HOST` | Porta e interfaccia (Render li imposta da sé; `HOST=0.0.0.0` nel Blueprint). |
 | `LOCAL_AI_BASE_URL` / `LOCAL_AI_MODEL` / `LOCAL_AI_API_KEY` | Proxy IA locale opzionale (self-hosted). Vuote = solo modalità browser-diretta. |
 | `ENABLE_DARKWEB` / `TOR_SOCKS_PROXY` | Connettore Tor opzionale, **spento di default**. Solo self-hosted con Tor locale. |
+| `WINDY_WEBCAMS_API_KEY` | Webcam Windy API v3 (chiave gratuita da api.windy.com/keys). Senza: catalogo curato + pivot. |
+| `ABUSEIPDB_API_KEY` / `GREYNOISE_API_KEY` | Reputazione IP opzionale (chiavi gratuite). Senza: InternetDB/DNSBL/Tor restano attivi. |
 
 ## Test
 
 ```bash
 npm run check   # controllo sintassi
-npm test        # smoke test: auth, API, deep/dark, proxy IA e Tor con mock locali
+npm test        # smoke test: auth, API, deep/dark, webcam, intreccio, IDS/IPS, proxy IA e Tor con mock locali
 ```
 
 ## Deploy su Render (Free, nessuna carta)
@@ -51,12 +53,13 @@ Limiti del piano Free, dichiarati anche in UI:
 | Entità pubbliche | Wikipedia (IT), Wikidata | Possibili omonimi: verifica manuale |
 | Indirizzi | OpenStreetMap / Nominatim | Uso leggero, cache 5 minuti, User-Agent identificabile |
 | Domini/email | DNS pubblico, RDAP, crt.sh (pivot) | Contatti personali spesso redatti |
-| IP | RDAP, RIPEstat (ASN/prefisso) | Un IP è una rete, non una persona |
+| IP | RDAP, RIPEstat (ASN/prefisso, geo approssimativa), Shodan InternetDB, DNSBL, lista Tor exit, AbuseIPDB/GreyNoise opzionali | Un IP è una rete, non una persona; nessuna scansione attiva |
 | Telefono | Analisi formale + pivot su elenchi pubblici | Operatore indicativo (portabilità); titolare privato non ricavabile |
 | Targa IT | Validazione formato + pivot ufficiali ACI/PRA, Portale Automobilista, IVASS | Intestatario solo con visura PRA ufficiale |
 | Nome/azienda/username/oggetto | API sopra + pivot mirati marcati | I pivot sono link da verificare, non fatti |
 | Deep web | Internet Archive, OpenAlex, Crossref, Common Crawl + pivot EUR-Lex/Registro Imprese | Archivi e pubblicazioni non indicizzati dai motori generalisti |
 | Dark web | Validazione .onion v3 (formato+checksum), Ahmia come pivot, Tor locale opzionale | Spento di default; vedi sezione dedicata |
+| Webcam pubbliche | Catalogo curato verificato (SkylineWebcams, EarthCam, Autostrade, CCISS, MeteoAM) + Windy API con chiave gratuita + pivot leciti | Solo visione pubblica; niente telecamere insicure/private |
 
 Ogni risposta dei connettori è in cache 5 minuti lato server, con timeout, limite di dimensione e stato dichiarato in UI. Nessun risultato inventato: se una fonte non risponde, l'errore viene mostrato.
 
@@ -90,6 +93,25 @@ In entrambe le modalità all'IA vengono inviate **solo le schede selezionate** (
 - ricerca termini tramite **Ahmia** come pivot clearnet (nessuno scraping);
 - checklist di sicurezza in UI: Tor Browser aggiornato, niente login personali, niente download, niente pagamenti/acquisti, niente credenziali o fughe dati, finalità registrata nelle note del caso;
 - connettore Tor lato server **predisposto ma disattivato**: su installazione self-hosted con Tor locale, `ENABLE_DARKWEB=true` e `TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050` abilitano la sola verifica di raggiungibilità e titolo della home .onion (limiti stretti, nessun download, nessun login). Su Render resta spento e l'UI lo dichiara. Nessun fetch .onion in chiaro, nessun gateway pubblico, nessun elenco di marketplace/forum illeciti.
+
+## Cento Occhi: webcam pubbliche, posizioni e intreccio
+
+Pannello «Webcam pubbliche»: catalogo curato di webcam pensate per la visione pubblica (turismo, traffico ufficiale, meteo, città) con URL verificati, filtri per testo/categoria/Paese, ricerca vicino a te (geolocalizzazione browser, solo su tuo clic), vicino all'ultimo risultato geolocalizzato o a una notizia, marker su mappa, salvataggio nel caso e audit locale. Le anteprime/embed sono quelli dei gestori/aggregatori secondo i loro termini; altrimenti pulsante «Apri visione» sul loro sito.
+
+Per la copertura mondiale imposta `WINDY_WEBCAMS_API_KEY` (chiave gratuita da [api.windy.com/keys](https://api.windy.com/keys), su Render: Environment). La ricerca Windy usa coordinate/raggio e Paese; le anteprime hanno token a scadenza breve e vanno ricaricate. Senza chiave l'UI lo dichiara e restano catalogo e pivot SkylineWebcams/EarthCam/Windy. **Mai** raccolte di telecamere insicure/private, credenziali di default o stream non destinati al pubblico.
+
+**Ultime posizioni note**: schede salvate e ultima scansione con coordinate (indirizzi, IP approssimativi dichiarati, eventi USGS, webcam) alimentano timeline posizioni con data/fonte/confidenza, deduplica, distanze haversine e percorso su mappa. Dopo una ricerca con luogo, il pannello **Intreccio** mostra posizioni note vicine, webcam entro raggio configurabile (1/5/25/100 km) e notizie recenti da incrociare, con punteggio di rilevanza spiegato (distanza/recenza/confidenza). Sono **ipotesi da verificare**: la vicinanza non prova relazione né presenza di una persona. Posizioni, intrecci e webcam suggerite entrano nell'export report.
+
+**Suggerimenti sulle notizie**: nel briefing, le notizie recenti con parole chiave emergenza/traffico/meteo/eventi e luogo riconoscibile ricevono un badge «webcam pubbliche entro 25 km» (geocodifica Nominatim con cache e limiti, disattivabile). È un suggerimento nella dashboard, mai un allarme automatico invasivo.
+
+## Difesa IP: IDS/IPS preliminare
+
+Modulo difensivo e preliminare, senza scansioni intrusive di terzi, exploit o traffico attivo verso l'IP analizzato:
+
+- **Analisi IP**: Shodan InternetDB (porte/servizi/CVE pubbliche note, snapshot settimanale, senza chiave), RDAP/ASN, reverse DNS, geolocalizzazione approssimativa RIPEstat dichiarata tale, DNSBL pubbliche (Spamhaus ZEN, SpamCop, SORBS, Barracuda — `unknown` se la lista rifiuta la query, mai spacciato per pulito), lista ufficiale Tor exit, AbuseIPDB/GreyNoise con chiavi gratuite opzionali. Punteggio rischio 0-100 spiegato voce per voce (porte sensibili, CVE, blacklist, Tor/VPN/hosting, reputazione): euristico, mai verdetto assoluto. Checklist hardening mirata per host proprio.
+- **IDS preliminare**: incolla o carica un campione di log (max 400 KB, elaborato senza conservazione lato server): regole per brute force SSH/FTP, scansioni web 404/403, SQL injection, XSS, path traversal, user-agent scanner e picchi per IP; alert con severità, evidenza e IP collegabili ad analisi IP e regole IPS; regole esportabili.
+- **IPS preliminare**: generatore di regole da applicare **manualmente** (iptables, nftables, pf macOS, Windows Firewall, fail2ban) con azione block/rate-limit/monitor, durata e whitelist; loopback/LAN esclusi con avviso esplicito. ARGUS non applica regole da solo, tantomeno su Render: testale sul tuo host conservando un accesso di emergenza.
+
 
 ## Sicurezza
 

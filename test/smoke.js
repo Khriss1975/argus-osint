@@ -77,7 +77,9 @@ async function main() {
   const {
     server, detectType, analyzePhone, analyzePlate, validateOnion, safeHttpUrl,
     normalizeAiBaseUrl, validateAiChatBody, mapArchiveDocs, mapOpenAlexWorks,
-    mapCrossrefItems, mapCommonCrawlRows,
+    mapCrossrefItems, mapCommonCrawlRows, haversineKm, validCoords,
+    WEBCAM_CATALOG, filterWebcams, mapWindyWebcams, ipRiskScore,
+    analyzeLogText, generateIpsRules, isPrivateOrLoopback,
   } = require('../server');
 
   // Unita': rilevamento tipo e analisi formali
@@ -119,6 +121,71 @@ async function main() {
   assert.equal(mapCrossrefItems([{ title: ['Studio'], DOI: '10.1/x', issued: { 'date-parts': [[2023, 5, 1]] } }])[0].publishedAt, '2023-05-01T00:00:00Z');
   assert.equal(mapCommonCrawlRows([{ url: 'https://example.com/', timestamp: '20240101000000', status: '200' }], 'CC-TEST')[0].kind, 'fact');
 
+  // Webcam pubbliche: haversine, catalogo, filtri, mapper Windy
+  assert.ok(Math.abs(haversineKm(41.8902, 12.4922, 45.4642, 9.19) - 476) < 25, 'Roma-Milano ~476 km');
+  assert.equal(validCoords(91, 0), false);
+  assert.equal(validCoords(41.9, 12.5), true);
+  assert.ok(WEBCAM_CATALOG.length >= 12);
+  assert.ok(WEBCAM_CATALOG.every((w) => /^https:\/\//.test(w.url)), 'catalogo solo URL https');
+  assert.ok(!JSON.stringify(WEBCAM_CATALOG).toLowerCase().includes('insecam'), 'niente raccolte telecamere insicure');
+  const nearRome = filterWebcams(WEBCAM_CATALOG, { lat: 41.8902, lon: 12.4922, radiusKm: 25 });
+  assert.ok(nearRome.some((w) => /Colosseo/.test(w.name) && w.distanceKm < 1));
+  assert.ok(!nearRome.some((w) => /Venezia/.test(w.name)), 'raggio esclude webcam lontane');
+  assert.ok(filterWebcams(WEBCAM_CATALOG, { category: 'traffico', country: 'IT' }).length >= 2);
+  assert.ok(filterWebcams(WEBCAM_CATALOG, { q: 'vesuvio' }).length === 1);
+  const windyMapped = mapWindyWebcams({ webcams: [{
+    webcamId: 123, title: 'Test Cam', status: 'active',
+    location: { latitude: 41.9, longitude: 12.5, city: 'Roma', country: 'Italia', country_code: 'IT' },
+    images: { current: { preview: 'https://images.example/cam.jpg' } },
+    player: { live: { embed: 'https://webcams.windy.com/webcams/public/embed/player/123/live' } },
+    urls: { detail: 'https://www.windy.com/webcams/123' },
+  }] });
+  assert.equal(windyMapped[0].name, 'Test Cam');
+  assert.equal(windyMapped[0].imageUrl, 'https://images.example/cam.jpg');
+  assert.match(windyMapped[0].embedUrl, /windy/);
+
+  // Difesa IP: punteggio rischio su dati mock
+  const risky = ipRiskScore({
+    ports: [22, 23, 445, 3306, 6379], vulns: ['CVE-2024-0001', 'CVE-2024-0002'],
+    tags: ['vpn'], dnsblListed: ['Spamhaus ZEN'], torExit: true, abuseScore: 60,
+  });
+  assert.ok(risky.score >= 65 && risky.level === 'alto', `rischio alto atteso, ottenuto ${risky.score}`);
+  assert.ok(risky.factors.length >= 5);
+  const calm = ipRiskScore({ ports: [53, 443], vulns: [], tags: [], dnsblListed: [], torExit: false });
+  assert.ok(calm.score <= 8, 'IP tranquillo punteggio basso');
+
+  // IDS preliminare su log campione
+  const ids = analyzeLogText([
+    'sshd[1]: Failed password for invalid user admin from 203.0.113.10 port 51234 ssh2',
+    'sshd[2]: Failed password for root from 203.0.113.10 port 51240 ssh2',
+    '203.0.113.20 - - [24/Dec/2026:03:13:01 +0100] "GET /.env HTTP/1.1" 404 512 "-" "curl/8.0"',
+    '198.51.100.7 - - [24/Dec/2026:03:14:10 +0100] "GET /s?q=1 UNION SELECT password FROM users HTTP/1.1" 403 512 "-" "sqlmap/1.8"',
+    '198.51.100.8 - - [24/Dec/2026:03:15:00 +0100] "GET /../../etc/passwd HTTP/1.1" 403 512 "-" "Mozilla/5.0"',
+    'riga normale senza eventi',
+  ].join('\n'));
+  assert.ok(ids.alerts.some((a) => a.rule === 'ssh-bruteforce' && a.ip === '203.0.113.10' && a.count === 2));
+  assert.ok(ids.alerts.some((a) => a.rule === 'web-sqli'));
+  assert.ok(ids.alerts.some((a) => a.rule === 'web-traversal'));
+  assert.ok(ids.alerts.some((a) => a.rule === 'scanner-ua'));
+  assert.equal(analyzeLogText('tutto tranquillo').alerts.length, 0);
+
+  // IPS preliminare: formati, whitelist, LAN esclusa
+  const ips = generateIpsRules({
+    ips: ['203.0.113.10', '192.168.1.5', '198.51.100.9', 'non-un-ip'],
+    whitelist: ['198.51.100.9'], action: 'block', durationHours: 24,
+  });
+  assert.deepEqual(ips.targets, ['203.0.113.10']);
+  assert.ok(ips.warnings.some((w) => /192\.168/.test(w)));
+  assert.match(ips.rules.iptables, /iptables -I INPUT -s 203\.0\.113\.10 -j DROP/);
+  assert.match(ips.rules.nftables, /nft add element/);
+  assert.match(ips.rules.pf, /block drop in quick from 203\.0\.113\.10/);
+  assert.match(ips.rules.windows, /New-NetFirewallRule/);
+  assert.match(ips.rules.fail2ban, /banip 203\.0\.113\.10/);
+  assert.equal(isPrivateOrLoopback('127.0.0.1'), true);
+  assert.equal(isPrivateOrLoopback('8.8.8.8'), false);
+  const monitor = generateIpsRules({ ips: ['203.0.113.11'], action: 'monitor' });
+  assert.match(monitor.rules.iptables, /LOG/);
+
   // Nessun riferimento vietato nei file del progetto
   const root = path.join(__dirname, '..');
   const files = ['server.js', 'README.md', 'render.yaml', 'public/index.html', 'public/app.js', 'public/styles.css'];
@@ -127,6 +194,19 @@ async function main() {
     assert.ok(!/matri[x]/i.test(content), `${f}: riferimento vietato trovato`);
     assert.ok(!/frida[y]/i.test(content), `${f}: riferimento vietato trovato`);
   }
+
+  // Boot anti-blocco: Leaflet async, app.js indipendente, watchdog splash
+  const indexHtml = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  assert.match(indexHtml, /<script async src="https:\/\/unpkg\.com\/leaflet@[^"]+\/leaflet\.js"><\/script>/,
+    'Leaflet deve caricarsi async: mai bloccare app.js');
+  assert.ok(indexHtml.indexOf('/app.js') > indexHtml.indexOf('leaflet.js'));
+  const appJs = fs.readFileSync(path.join(root, 'public/app.js'), 'utf8');
+  assert.match(appJs, /Watchdog: la splash non deve MAI restare bloccata/);
+  assert.match(appJs, /setTimeout\(\(\) => \{ \$\('#boot'\)\.classList\.add\('done'\); \}, 4000\)/);
+  assert.match(appJs, /pendingMarkers/, 'marker in attesa se Leaflet arriva tardi');
+  assert.match(indexHtml, /Webcam pubbliche/);
+  assert.match(indexHtml, /IDS \/ IPS preliminare/);
+  assert.match(indexHtml, /Ultime posizioni note/);
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -211,15 +291,53 @@ async function main() {
     });
     assert.equal(badChat.status, 400);
 
+    // Webcam: catalogo senza chiave Windy, filtri e validazione coordinate
+    const cams = await (await fetch(`${base}/api/webcams?lat=41.8902&lon=12.4922&radius=25`, {
+      headers: { Cookie: cookie },
+    })).json();
+    assert.ok(cams.catalog.some((w) => /Colosseo/.test(w.name)), 'webcam Colosseo nel raggio');
+    assert.ok(['ready', 'ok', 'error'].includes(cams.windy.status));
+    assert.ok(cams.pivots.length >= 3);
+    assert.ok(cams.limits.some((l) => /visione pubblica/.test(l)));
+    const badCoords = await fetch(`${base}/api/webcams?lat=999&lon=12`, { headers: { Cookie: cookie } });
+    assert.equal(badCoords.status, 400);
+    const noAuthCams = await fetch(`${base}/api/webcams`);
+    assert.equal(noAuthCams.status, 401, 'webcam protette senza sessione');
+
+    // Difesa IP: validazione, IDS log, regole IPS via API
+    const badIp = await fetch(`${base}/api/defense/ip`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ ip: 'non-un-ip' }),
+    });
+    assert.equal(badIp.status, 400);
+    const idsApi = await (await fetch(`${base}/api/defense/analyze-log`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ text: 'sshd: Failed password for root from 203.0.113.10 port 22 ssh2' }),
+    })).json();
+    assert.ok(idsApi.alerts.some((a) => a.rule === 'ssh-bruteforce'));
+    const rulesApi = await (await fetch(`${base}/api/defense/rules`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ ips: ['203.0.113.10', '10.0.0.5'], action: 'rate-limit', durationHours: 12 }),
+    })).json();
+    assert.deepEqual(rulesApi.targets, ['203.0.113.10']);
+    assert.match(rulesApi.rules.iptables, /limit/);
+    const emptyLog = await fetch(`${base}/api/defense/analyze-log`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ text: '   ' }),
+    });
+    assert.equal(emptyLog.status, 400);
+
     const home = await fetch(`${base}/`);
     assert.equal(home.status, 200);
     const homeText = await home.text();
     assert.match(homeText, /ARGUS/);
     assert.match(homeText, /IA locale/);
     assert.match(homeText, /Deep \/ Dark/);
+    assert.match(homeText, /Cento Occhi|Webcam pubbliche/);
+    assert.match(homeText, /Difesa IP|IDS/);
     assert.ok(!/matri[x]/i.test(homeText));
 
-    console.log('SMOKE OK: auth, sessione, API protette, targa, dark/Tor mock, proxy IA mock, deep mapper, header, traversal, home Stark.');
+    console.log('SMOKE OK: auth, API protette, targa, dark/Tor mock, proxy IA mock, deep mapper, webcam/intreccio, IDS/IPS, boot watchdog, header, traversal, home Stark.');
   } finally {
     server.close();
     mockAi.close();

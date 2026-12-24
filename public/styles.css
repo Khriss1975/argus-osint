@@ -284,3 +284,48 @@ body.fx-off *{animation:none !important; transition:none !important}
   .ai-grid .span2{grid-column:span 1}
   .inline-field{grid-template-columns:1fr}
 }
+
+/* cento occhi / intreccio / difesa IP */
+.webcam-controls{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px}
+.webcam-controls label{margin-top:0}
+.webcam-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr)); gap:14px; margin-top:14px}
+.webcam-card{border:1px solid var(--line); border-radius:12px; padding:14px; background:rgba(3,22,38,.78);
+  display:grid; gap:9px; align-content:start; transition:transform .18s ease,border-color .18s ease}
+.webcam-card:hover{transform:translateY(-3px); border-color:rgba(110,231,255,.8); box-shadow:var(--glow)}
+.webcam-card img{width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:9px; border:1px solid rgba(0,212,255,.35); background:#03182a}
+.webcam-placeholder{aspect-ratio:16/9; display:grid; place-items:center; border-radius:9px;
+  border:1px dashed rgba(0,212,255,.45); color:var(--cyan); font-size:2.6rem;
+  background:radial-gradient(circle at center,rgba(0,212,255,.16),transparent 65%)}
+.webcam-card h4{margin:0; color:var(--text); font-size:1rem; letter-spacing:.01em; text-transform:none}
+.webcam-card p{margin:0; color:var(--muted); font-size:.9rem; overflow-wrap:anywhere}
+.webcam-embed iframe{width:100%; aspect-ratio:16/9; border:1px solid var(--line); border-radius:9px; background:#000}
+.pivot-link{border:1px solid rgba(0,212,255,.4); background:rgba(3,26,44,.8); color:#d8f4ff;
+  border-radius:99px; padding:7px 12px; font-size:.82rem; text-decoration:none}
+.pivot-link:hover{border-color:var(--gold); color:var(--gold); box-shadow:var(--glow)}
+.positions-list{display:grid; gap:9px; max-height:380px; overflow:auto; padding-right:4px}
+.position-item{border:1px solid rgba(0,212,255,.3); border-radius:10px; padding:11px;
+  display:flex; justify-content:space-between; gap:10px; align-items:flex-start}
+.position-item small{display:block; color:var(--muted); margin-top:3px; line-height:1.5}
+.weave-box{border:1px solid rgba(255,184,28,.4); border-radius:12px; padding:14px 16px;
+  background:rgba(20,26,4,.35); margin-top:14px}
+.weave-box:empty{display:none}
+.weave-list{margin:6px 0 12px; padding-left:20px; color:var(--muted); line-height:1.65; font-size:.92rem}
+.news-cam-toggle{display:flex; align-items:center; gap:8px; text-transform:none; letter-spacing:.02em; font-size:.88rem; color:var(--text)}
+.news-cam-toggle input{width:auto; accent-color:var(--cyan)}
+.news-cam-badge{display:block; margin-top:9px; border:1px solid rgba(255,184,28,.65); color:var(--gold);
+  background:rgba(44,30,0,.45); border-radius:99px; padding:7px 12px; cursor:pointer; font:inherit; font-size:.8rem}
+.news-cam-badge:hover{box-shadow:0 0 16px rgba(255,184,28,.45)}
+.risk-head{display:flex; align-items:center; gap:16px; margin:10px 0}
+.risk-score{font-size:2.2rem; font-variant-numeric:tabular-nums; color:var(--cyan2); text-shadow:0 0 22px rgba(0,212,255,.7)}
+.risk-medio,.risk-medio-alto{color:var(--gold); text-shadow:0 0 22px rgba(255,184,28,.7)}
+.risk-alto{color:#ff9aa2; text-shadow:0 0 22px rgba(230,36,41,.8)}
+.defense-result p{color:var(--muted); line-height:1.65; overflow-wrap:anywhere}
+.ids-alerts{display:grid; gap:10px; margin-top:12px}
+.ids-alert{border:1px solid var(--line); border-left:4px solid var(--cyan); border-radius:10px; padding:12px; background:rgba(3,22,38,.78)}
+.ids-alert.sev-alta{border-left-color:var(--gold)}
+.ids-alert.sev-critica{border-left-color:var(--red)}
+.ids-alert h4{margin:6px 0; color:var(--text); text-transform:none; letter-spacing:.01em; font-size:.98rem}
+.ids-alert .evidence{font-family:ui-monospace,Consolas,monospace; font-size:.8rem; color:var(--muted);
+  white-space:pre-wrap; overflow-wrap:anywhere; margin:0}
+.file-label{display:inline-block; cursor:pointer}
+@media (max-width:560px){.webcam-controls{grid-template-columns:1fr}}

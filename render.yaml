@@ -39,3 +39,11 @@ services:
         sync: false
       - key: OPENALEX_API_KEY
         sync: false
+      # Webcam Windy: chiave gratuita opzionale (api.windy.com/keys).
+      - key: WINDY_WEBCAMS_API_KEY
+        sync: false
+      # Reputazione IP opzionale: chiavi gratuite AbuseIPDB / GreyNoise.
+      - key: ABUSEIPDB_API_KEY
+        sync: false
+      - key: GREYNOISE_API_KEY
+        sync: false
