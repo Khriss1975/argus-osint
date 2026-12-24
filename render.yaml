@@ -57,3 +57,39 @@ services:
       # Social: token GitHub opzionale solo per alzare il rate limit API pubblica.
       - key: GITHUB_TOKEN
         sync: false
+      # Username admin opzionale (APP_PASSWORD resta la password admin).
+      - key: ARGUS_ADMIN_USERNAME
+        sync: false
+      # Utenti aggiuntivi opzionali: JSON con soli hash scrypt, mai password in chiaro.
+      - key: ARGUS_USERS_JSON
+        sync: false
+      # 2FA TOTP admin opzionale (secret base32).
+      - key: ARGUS_TOTP_SECRET
+        sync: false
+      # Cyber opzionale: NVD CVE.
+      - key: NVD_API_KEY
+        sync: false
+      # Cyber opzionale: URLhaus.
+      - key: URLHAUS_AUTH_KEY
+        sync: false
+      # Cyber opzionale: ThreatFox.
+      - key: THREATFOX_AUTH_KEY
+        sync: false
+      # Cyber opzionale: PhishTank.
+      - key: PHISHTANK_APP_KEY
+        sync: false
+      # Cyber opzionale: Google Safe Browsing.
+      - key: GOOGLE_SAFE_BROWSING_API_KEY
+        sync: false
+      # Aziende opzionale: OpenCorporates.
+      - key: OPENCORPORATES_API_KEY
+        sync: false
+      # Geo opzionale: OpenSky username.
+      - key: OPENSKY_USERNAME
+        sync: false
+      # Geo opzionale: OpenSky password.
+      - key: OPENSKY_PASSWORD
+        sync: false
+      # Verifica media opzionale: Google Fact Check Tools.
+      - key: FACTCHECK_API_KEY
+        sync: false

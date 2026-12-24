@@ -13,6 +13,7 @@ const safeUrl = (value) => {
     return (u.protocol === 'http:' || u.protocol === 'https:') ? u.toString() : '#';
   } catch { return '#'; }
 };
+const clampPct = (v) => Number.isFinite(Number(v)) ? Math.max(0, Math.min(100, Math.round(Number(v)))) : 0;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const store = {
@@ -26,7 +27,7 @@ const store = {
   },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* quota piena: non bloccare l'app */ } },
 };
-let saved = store.get('osint.saved', []).filter((s) => s && typeof s === 'object' && s.title);
+let saved = store.get('osint.saved', []).filter((s) => s && typeof s === 'object' && s.title).map((s) => ({ ...s, confidence: clampPct(s.confidence), kind: ['fact','inference','pivot'].includes(s.kind) ? s.kind : 'inference' }));
 let audit = store.get('osint.audit', []).filter((a) => a && typeof a === 'object' && a.query);
 let lastSearch = null;
 let activeFilter = 'all';
@@ -195,9 +196,11 @@ async function api(path, options = {}) {
 }
 
 /* ---------- auth ---------- */
+let currentUser = null;
 async function checkSession() {
   try {
-    await api('/api/session');
+    const session = await api('/api/session');
+    currentUser = session.user || null;
     showApp();
   } catch {
     $('#loginView').hidden = false;
@@ -218,13 +221,22 @@ function showApp() {
   renderPositions();
   loadOptout();
   autoCheckWatchlist();
+  if (window.ARGUS_V1 && typeof window.ARGUS_V1.init === 'function') {
+    try { window.ARGUS_V1.init(); } catch (err) { log(`Moduli v1.0: ${err.message}`); }
+  }
 }
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#loginBtn'); btn.disabled = true; $('#loginError').textContent = '';
   try {
-    await api('/api/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+    const login = await api('/api/login', { method: 'POST', body: JSON.stringify({
+      username: ($('#username') && $('#username').value.trim()) || undefined,
+      password: $('#password').value,
+      totp: ($('#totp') && $('#totp').value.trim()) || undefined,
+    }) });
+    currentUser = login.user || null;
     $('#password').value = '';
+    if ($('#totp')) $('#totp').value = '';
     showApp();
   } catch (err) {
     $('#loginError').textContent = err.message;
@@ -297,7 +309,7 @@ async function loadDashboard() {
     $('#newsList').innerHTML = d.news.length ? d.news.map((n) => `
       <article class="news-item">
         <a href="${esc(safeUrl(n.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>
-        <small>${esc(n.source)} · ${fmtDate(n.publishedAt || n.collectedAt)} · confidenza ${n.confidence}%</small>
+        <small>${esc(n.source)} · ${fmtDate(n.publishedAt || n.collectedAt)} · confidenza ${clampPct(n.confidence)}%</small>
       </article>`).join('') : '<p class="muted">Nessuna notizia restituita da GDELT in questo momento.</p>';
 
     $('#connectorList').innerHTML = d.connectors.map((c) => `
@@ -407,12 +419,12 @@ function renderResults(data, resetFilter = true) {
       <div class="badges">
         <span class="badge ${r.kind}">${r.kind === 'fact' ? 'FATTO' : r.kind === 'inference' ? 'INFERENZA' : 'PIVOT'}</span>
         <span class="badge">${esc(r.source)}</span>
-        <span class="badge">CONFIDENZA ${r.confidence}%</span>
+        <span class="badge">CONFIDENZA ${clampPct(r.confidence)}%</span>
       </div>
       <h4>${esc(r.title)}</h4>
-      <div class="confbar" aria-hidden="true"><i style="width:${r.confidence}%"></i></div>
+      <div class="confbar" aria-hidden="true"><i style="width:${clampPct(r.confidence)}%"></i></div>
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
-      <p class="meta-line">Perché ${r.confidence}%: ${esc(r.confidenceReason)}</p>
+      <p class="meta-line">Perché ${clampPct(r.confidence)}%: ${esc(r.confidenceReason)}</p>
       <p class="meta-line">Raccolto: ${fmtDate(r.collectedAt)}${r.publishedAt ? ` · Pubblicato: ${fmtDate(r.publishedAt)}` : ''}</p>
       <div class="card-actions">
         ${r.sourceUrl ? `<a href="${esc(safeUrl(r.sourceUrl))}" target="_blank" rel="noopener noreferrer">APRI FONTE ↗</a>` : ''}
@@ -440,11 +452,11 @@ function renderCase() {
   $('#savedList').innerHTML = saved.length ? saved.map((s, i) => `
     <div class="saved-item">
       <div><strong>${esc(s.title)}</strong>
-      <small>${esc(s.kind)} · ${esc(s.source)} · confidenza ${s.confidence}% · da "${esc(s.query)}"</small></div>
+      <small>${esc(s.kind)} · ${esc(s.source)} · confidenza ${clampPct(s.confidence)}% · da "${esc(s.query)}"</small></div>
       <button type="button" class="btn-ghost danger" data-remove="${i}">RIMUOVI</button>
     </div>`).join('') : '<p class="muted">Nessun elemento salvato. Usa “Salva nel caso” sulle schede risultato.</p>';
   $('#auditList').innerHTML = audit.length ? audit.slice(0, 20).map((a) => `
-    <li>${fmtDate(a.at)} — "${esc(a.query)}" (${esc(a.type)}) · ${a.results} schede</li>`).join('')
+    <li>${fmtDate(a.at)} — "${esc(a.query)}" (${esc(a.type)}) · ${clampPct(a.results)} schede</li>`).join('')
     : '<li>Nessuna ricerca registrata in questo browser.</li>';
 }
 $('#savedList').addEventListener('click', (e) => {
@@ -476,6 +488,7 @@ function casePayload() {
     correlations: typeof correlationsForExport === 'function' ? correlationsForExport() : [],
     imagePrivacy: typeof imagePrivacySummary === 'function' ? imagePrivacySummary() : null,
     imageHashes: typeof imageHashes !== 'undefined' ? imageHashes : [],
+    v1Case: window.ARGUS_V1 && typeof window.ARGUS_V1.getActiveCase === 'function' ? window.ARGUS_V1.getActiveCase() : null,
     disclaimer: 'Solo fonti pubbliche/ufficiali. Pivot = link da verificare, non fatti. Dato pubblico = dato personale (GDPR).',
   };
 }
@@ -564,13 +577,13 @@ $('#exportMd').addEventListener('click', () => {
       `- ${im.note}`, '');
   }
   lines.push('## Audit ricerche (locale)', '');
-  for (const a of p.audit) lines.push(`- ${a.at} — "${a.query}" (${a.type}) · ${a.results} schede`);
+  for (const a of p.audit) lines.push(`- ${a.at} — "${a.query}" (${a.type}) · ${clampPct(a.results)} schede`);
   download('osint-report.md', lines.join('\n'), 'text/markdown');
   log('Report Markdown esportato.');
 });
 $('#clearLocal').addEventListener('click', () => {
   if (!confirm('Cancellare caso, note e audit salvati in questo browser? Operazione irreversibile.')) return;
-  ['osint.saved', 'osint.audit', 'osint.caseName', 'osint.caseNotes', 'osint.ai', 'osint.newsGeo', 'osint.watchlist', 'osint.optout', 'osint.watchAuto', 'osint.correlations', 'osint.imageHashes'].forEach((k) => localStorage.removeItem(k));
+  ['osint.saved', 'osint.audit', 'osint.caseName', 'osint.caseNotes', 'osint.ai', 'osint.newsGeo', 'osint.watchlist', 'osint.optout', 'osint.watchAuto', 'osint.correlations', 'osint.imageHashes', 'argus.cases.v1', 'argus.watchlist.v1', 'argus.alerts.v1', 'argus.mediaChecklist.v1', 'argus.playbooks.v1', 'argus.alertsAuto.v1'].forEach((k) => localStorage.removeItem(k));
   saved = []; audit = []; lastWeave = null; lastDefense = null; lastIds = null;
   watchlist = []; optoutState = { done: {}, notes: '' }; lastExposure = { email: null, domain: null, password: null, mentions: null };
   renderWatchlist(); renderOptout();
@@ -1276,7 +1289,7 @@ function renderDefense(d) {
       <div><h4>Rischio preliminare ${esc(d.risk.level)} · ${esc(d.ip)}</h4>
       <p class="muted">Euristico da database pubblici, spiegato voce per voce. Non e un verdetto.</p></div>
     </div>
-    <div class="confbar" aria-hidden="true"><i style="width:${d.risk.score}%"></i></div>
+    <div class="confbar" aria-hidden="true"><i style="width:${clampPct(d.risk.score)}%"></i></div>
     <ul class="weave-list">${d.risk.factors.map((f) => `<li>${esc(f.label)}</li>`).join('')}</ul>
     <p><strong>Porte note (InternetDB):</strong> ${ports.length ? esc(ports.join(', ')) : 'nessuna registrata'}<br>
     <strong>CVE note:</strong> ${vulns.length ? esc(vulns.join(', ')) : 'nessuna registrata'}<br>
@@ -1584,7 +1597,7 @@ async function checkExposureDomain() {
         <div><h4>Igiene email ${esc(d.hygiene.level)} · ${esc(d.target)}</h4>
         <p class="muted">Anti-spoofing da record DNS pubblici, spiegato voce per voce.</p></div>
       </div>
-      <div class="confbar" aria-hidden="true"><i style="width:${d.hygiene.score}%"></i></div>
+      <div class="confbar" aria-hidden="true"><i style="width:${clampPct(d.hygiene.score)}%"></i></div>
       <ul class="weave-list">${d.hygiene.factors.map((f) => `<li>${esc(f.label)}</li>`).join('')}</ul>
       <p><strong>SPF:</strong> ${esc(d.spf.record || 'assente')}<br>
       <strong>DMARC:</strong> ${esc(d.dmarc.record || 'assente')}<br>
@@ -1651,7 +1664,7 @@ async function checkWatchTerm(entry) {
   $('#mentionsResult').innerHTML = `
     <p><strong>Menzioni pubbliche recenti per "${esc(d.term)}"</strong> · fonte ${esc(d.source)} · ${ids.length} risultati${isFirst ? ' (primo controllo: snapshot salvato)' : ` · ${entry.newCount} novita`}</p>
     ${d.detail ? `<p class="muted">${esc(d.detail)}</p>` : ''}
-    ${(d.items || []).length ? `<ul class="weave-list">${d.items.map((i) => `<li>${i.sourceUrl ? `<a href="${esc(safeUrl(i.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>` : esc(i.title)}<br><small>${esc(i.source)} · ${i.publishedAt ? fmtDate(i.publishedAt) : 'data ignota'} · confidenza ${i.confidence}%</small></li>`).join('')}</ul>`
+    ${(d.items || []).length ? `<ul class="weave-list">${d.items.map((i) => `<li>${i.sourceUrl ? `<a href="${esc(safeUrl(i.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>` : esc(i.title)}<br><small>${esc(i.source)} · ${i.publishedAt ? fmtDate(i.publishedAt) : 'data ignota'} · confidenza ${clampPct(i.confidence)}%</small></li>`).join('')}</ul>`
       : '<p class="muted">Nessuna menzione recente nelle notizie indicizzate. Non prova assenza sul web.</p>'}
     ${limitsHtml(d.limits)}`;
   exposureAudit(`menzioni "${d.term}"`, ids.length);
@@ -1803,11 +1816,11 @@ function renderSocialResults() {
       <div class="badges">
         <span class="badge ${esc(r.kind)}">${r.kind === 'fact' ? 'FATTO' : r.kind === 'inference' ? 'INFERENZA' : 'PIVOT'}</span>
         <span class="badge">${esc(SOCIAL_PLATFORM_LABELS[p] || p)}</span>
-        <span class="badge">CONFIDENZA ${r.confidence}%</span>
+        <span class="badge">CONFIDENZA ${clampPct(r.confidence)}%</span>
         ${presence ? `<span class="badge">${esc(presence)}</span>` : ''}
       </div>
       <h4>${esc(r.title)}</h4>
-      <div class="confbar" aria-hidden="true"><i style="width:${r.confidence}%"></i></div>
+      <div class="confbar" aria-hidden="true"><i style="width:${clampPct(r.confidence)}%"></i></div>
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       <small>Fonte/metodo: ${esc(r.source)} · raccolto ${fmtDate(r.collectedAt)}${r.publishedAt ? ` · pubblicato ${fmtDate(r.publishedAt)}` : ''}<br>${esc(r.confidenceReason)}</small>
       <div class="card-actions">
@@ -2304,6 +2317,35 @@ function initImagePrivacy() {
 }
 initImagePrivacy();
 
+
+
+/* ---------- ponte moduli v1.0 ---------- */
+window.ARGUS_BRIDGE = {
+  api, esc, safeUrl, store, log, renderCase, drawGraph, showApp,
+  getSaved: () => saved,
+  setSaved: (items) => {
+    saved = Array.isArray(items) ? items.filter((x) => x && typeof x === 'object' && x.title).slice(0, 500) : [];
+    store.set('osint.saved', saved);
+    animateCounter($('#countSaved'), saved.length);
+    renderCase(); drawGraph();
+  },
+  getAudit: () => audit,
+  setAudit: (items) => {
+    audit = Array.isArray(items) ? items.filter((a) => a && typeof a === 'object' && a.query).slice(0, 100) : [];
+    store.set('osint.audit', audit); renderCase();
+  },
+  addAudit: (entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    audit.unshift({ at: new Date().toISOString(), query: String(entry.query || 'v1').slice(0, 200), type: String(entry.type || 'v1').slice(0, 60), results: Number.isFinite(Number(entry.results)) ? Number(entry.results) : 0 });
+    audit = audit.slice(0, 100); store.set('osint.audit', audit); renderCase();
+  },
+  getLastSearch: () => lastSearch,
+  getCurrentUser: () => currentUser,
+  addMapMarkers: (points) => {
+    const clean = (Array.isArray(points) ? points : []).filter((pt) => pt && Number.isFinite(Number(pt.lat)) && Number.isFinite(Number(pt.lon)));
+    if (clean.length) addMarkers(clean.map((pt) => ({ lat: Number(pt.lat), lon: Number(pt.lon), title: String(pt.title || 'Punto'), detail: String(pt.detail || ''), color: pt.color || '#37ffb0' })), searchLayer);
+  },
+};
 
 /* ---------- orologio / avvio ---------- */
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('it-IT'); }, 1000);

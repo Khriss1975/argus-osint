@@ -8,6 +8,7 @@ const path = require('node:path');
 
 process.env.APP_PASSWORD = 'test-password-smoke';
 process.env.SESSION_SECRET = 'test-secret-smoke';
+process.env.ARGUS_USERS_JSON = JSON.stringify([{ username: 'osservatore', role: 'observer', passwordHash: require('../lib/auth').hashPassword('test-observer-password') }]);
 
 function startMockAi() {
   return new Promise((resolve) => {
@@ -262,7 +263,7 @@ async function main() {
   assert.match(monitor.rules.iptables, /LOG/);
 
   // Esposizione lecita: validazioni, mapper, igiene DNS, opt-out
-  assert.equal(VERSION, '0.4.0');
+  assert.equal(VERSION, '1.0.0');
   assert.equal(validEmail('nome@tuodominio.it'), true);
   assert.equal(validEmail('non-una-email'), false);
   assert.equal(maskEmail('mario.rossi@example.com'), 'ma***@example.com');
@@ -441,7 +442,7 @@ async function main() {
 
   // Nessun riferimento vietato nei file del progetto
   const root = path.join(__dirname, '..');
-  const files = ['server.js', 'README.md', 'render.yaml', 'public/index.html', 'public/app.js', 'public/styles.css', 'public/image-privacy.js'];
+  const files = ['server.js', 'README.md', 'render.yaml', 'public/index.html', 'public/app.js', 'public/styles.css', 'public/image-privacy.js', 'public/v1.js', 'public/v1.css', 'lib/auth.js', 'lib/v1-connectors.js', 'scripts/hash-password.js'];
   for (const f of files) {
     const content = fs.readFileSync(path.join(root, f), 'utf8');
     assert.ok(!/matri[x]/i.test(content), `${f}: riferimento vietato trovato`);
@@ -532,6 +533,55 @@ async function main() {
     const session = await fetch(`${base}/api/session`, { headers: { Cookie: cookie } });
     assert.equal(session.status, 200);
 
+
+    // v1.0: sicurezza, ruoli, endpoint nuovi (validazioni senza rete reale)
+    const security = await (await fetch(`${base}/api/security/status`, { headers: { Cookie: cookie } })).json();
+    assert.equal(security.version, '1.0.0');
+    assert.equal(security.user.role, 'admin');
+    assert.equal(security.roles.observer, 1);
+    assert.ok(!JSON.stringify(security).includes('test-password-smoke'), 'status senza segreti');
+    for (const [pathName, body, expected] of [
+      ['/api/cyber', { query: '' }, 400],
+      ['/api/companies', { query: '' }, 400],
+      ['/api/geo', { lat: 91, lon: 12 }, 400],
+      ['/api/media/verify', {}, 400],
+    ]) {
+      const r = await fetch(`${base}${pathName}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+      assert.equal(r.status, expected, `${pathName} validazione v1`);
+    }
+    const mediaPrivate = await (await fetch(`${base}/api/media/verify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ url: 'http://127.0.0.1/admin' }),
+    })).json();
+    assert.equal(mediaPrivate.ok, false, 'media URL privato bloccato anti-SSRF');
+    const observerLogin = await fetch(`${base}/api/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'osservatore', password: 'test-observer-password' }),
+    });
+    assert.equal(observerLogin.status, 200, 'login observer');
+    const observerCookie = (observerLogin.headers.get('set-cookie') || '').split(';')[0];
+    const observerAi = await fetch(`${base}/api/ai/chat`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: observerCookie },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'ciao' }] }),
+    });
+    assert.equal(observerAi.status, 403, 'observer non usa IA chat');
+    const observerRules = await fetch(`${base}/api/defense/rules`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: observerCookie },
+      body: JSON.stringify({ ips: ['203.0.113.10'] }),
+    });
+    assert.equal(observerRules.status, 403, 'observer non genera regole IPS');
+    const observerCyber = await fetch(`${base}/api/cyber`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: observerCookie },
+      body: JSON.stringify({ query: '' }),
+    });
+    assert.equal(observerCyber.status, 400, 'observer puo usare ricerche v1 (validazione, non 403)');
+    await fetch(`${base}/api/logout`, { method: 'POST', headers: { Cookie: observerCookie }, body: '{}' });
+    const revoked = await fetch(`${base}/api/session`, { headers: { Cookie: observerCookie } });
+    assert.equal(revoked.status, 401, 'logout revoca sessione');
+
     const config = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
     assert.equal(config.localAiProxy.configured, true);
     assert.equal(config.darkweb.enabled, true);
@@ -612,7 +662,7 @@ async function main() {
     // Esposizione + Social: auth, endpoint, mock HIBP/password/GitHub/Bluesky/Mastodon
     const healthApi = await fetch(`${base}/api/health`);
     assert.equal(healthApi.status, 200, '/api/health pubblico');
-    assert.equal((await healthApi.json()).version, '0.4.0');
+    assert.equal((await healthApi.json()).version, '1.0.0');
     for (const pathName of ['/api/exposure/email', '/api/exposure/password-range', '/api/social/search', '/api/social/correlate']) {
       const r = await fetch(`${base}${pathName}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
@@ -622,7 +672,7 @@ async function main() {
     const config2 = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
     assert.equal(config2.exposure.hibpConfigured, true);
     assert.equal(config2.social.youtubeConfigured, false);
-    assert.equal(config2.version, '0.4.0');
+    assert.equal(config2.version, '1.0.0');
 
     const badEmail = await fetch(`${base}/api/exposure/email`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
@@ -734,9 +784,12 @@ async function main() {
     assert.match(homeText, /esposizione lecita/i);
     assert.match(homeText, /social pubblico/i);
     assert.match(homeText, /immagini &amp; privacy/i);
+    assert.match(homeText, /v1\.js/);
+    assert.match(homeText, /id="username"/);
+    assert.match(homeText, /id="totp"/);
     assert.ok(!/matri[x]/i.test(homeText));
 
-    console.log('SMOKE OK: auth, API protette, targa, dark/Tor mock, proxy IA mock, deep mapper, webcam/intreccio, IDS/IPS, esposizione lecita (HIBP/password mock), social pubblico + correlazione evidenze, immagini privacy locale, titolo A.R.G.U.S., boot watchdog, header, traversal, home Stark.');
+    console.log('SMOKE OK: auth, API protette, targa, dark/Tor mock, proxy IA mock, deep mapper, webcam/intreccio, IDS/IPS, esposizione lecita (HIBP/password mock), social pubblico + correlazione evidenze, immagini privacy locale, titolo A.R.G.U.S., boot watchdog, header, traversal, home Stark, v1.0 cyber/aziende/geo/media, ruoli/2FA/revoca.');
   } finally {
     server.close();
     mockAi.close();

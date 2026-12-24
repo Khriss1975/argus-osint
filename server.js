@@ -1,6 +1,6 @@
 'use strict';
 /*
- * ARGUS — Advanced Research & Global Understanding System. MVP OSINT lecito e verificabile.
+ * ARGUS — Advanced Research & Global Understanding System. OSINT lecito e verificabile.
  * Solo fonti pubbliche/ufficiali/autorizzate. Niente fughe dati, profili
  * privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale
  * o identificazione di titolari privati da telefono/targa.
@@ -13,15 +13,17 @@ const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
 const net = require('node:net');
 const tls = require('node:tls');
+const authLib = require('./lib/auth');
+const v1 = require('./lib/v1-connectors');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '0.4.0';
-const USER_AGENT = 'ARGUS-OSINT/0.4 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
+const VERSION = '1.0.0';
+const USER_AGENT = 'ARGUS-OSINT/1.0 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 const LOCAL_AI_BASE_URL = (process.env.LOCAL_AI_BASE_URL || '').replace(/\/+$/, '');
 const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || '';
@@ -53,22 +55,30 @@ function timingSafeEqualStr(a, b) {
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 const fromB64url = (s) => Buffer.from(String(s), 'base64url').toString('utf8');
 
-function makeSession() {
-  const payload = { iat: Date.now(), exp: Date.now() + SESSION_TTL_MS, n: crypto.randomBytes(12).toString('hex') };
-  const body = b64url(JSON.stringify(payload));
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
-  return `${body}.${sig}`;
+const EFFECTIVE_SESSION_SECRET = String(SESSION_SECRET || '').length >= 16
+  ? String(SESSION_SECRET)
+  : crypto.createHash('sha256').update(String(SESSION_SECRET || APP_PASSWORD || 'argus-local-session')).digest('hex');
+const totpReplayGuard = authLib.createTotpReplayGuard();
+const sessionRevocations = authLib.createSessionRevocations();
+const accessAudit = [];
+function recordAccess(event, user, ip) {
+  accessAudit.unshift({
+    at: nowIso(), event,
+    username: user && user.username ? String(user.username).slice(0, 80) : null,
+    role: user && user.role ? String(user.role).slice(0, 20) : null,
+    ip: String(ip || 'unknown').slice(0, 80),
+  });
+  if (accessAudit.length > 100) accessAudit.length = 100;
 }
-function verifySession(token) {
-  if (!token || typeof token !== 'string') return false;
-  const [body, sig] = token.split('.');
-  if (!body || !sig) return false;
-  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
-  if (!timingSafeEqualStr(sig, expected)) return false;
-  try {
-    const payload = JSON.parse(fromB64url(body));
-    return typeof payload.exp === 'number' && payload.exp > Date.now();
-  } catch { return false; }
+function makeSession(user) {
+  return authLib.makeSession(user, EFFECTIVE_SESSION_SECRET, SESSION_TTL_MS);
+}
+function sessionUser(req) {
+  const payload = authLib.verifySession(parseCookies(req).osint_session, EFFECTIVE_SESSION_SECRET, { revocations: sessionRevocations });
+  return payload ? { username: payload.sub, role: payload.role, expiresAt: new Date(payload.exp).toISOString() } : null;
+}
+function isAuthed(req) {
+  return Boolean(sessionUser(req));
 }
 function parseCookies(req) {
   const out = {};
@@ -81,9 +91,6 @@ function parseCookies(req) {
     }
   }
   return out;
-}
-function isAuthed(req) {
-  return verifySession(parseCookies(req).osint_session);
 }
 function clientIp(req) {
   // X-Forwarded-For e' falsificabile: fidati solo dietro un proxy noto (Render).
@@ -135,13 +142,82 @@ const MAX_SOURCE_BYTES = 6 * 1024 * 1024;
 async function readLimitedText(res) {
   const declared = Number(res.headers.get('content-length') || 0);
   if (declared > MAX_SOURCE_BYTES) throw new Error('risposta della fonte troppo grande');
-  const text = await res.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_SOURCE_BYTES) throw new Error('risposta della fonte troppo grande');
-  return text;
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_SOURCE_BYTES) throw new Error('risposta della fonte troppo grande');
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = []; let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_SOURCE_BYTES) {
+      try { await reader.cancel(); } catch { /* gia chiuso */ }
+      throw new Error('risposta della fonte troppo grande');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+/* Fetch verso fonti pubbliche: redirect manuali validati, niente SSRF verso
+   loopback/reti private, niente downgrade HTTPS->HTTP (loopback di test a
+   parte), header sensibili rimossi su redirect cross-origin. */
+function isLoopbackHost(host) {
+  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(String(host || '').toLowerCase());
+}
+function isPrivateHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true;
+  const ipVersion = net.isIP(host);
+  if (!ipVersion) return false;
+  if (ipVersion === 4) {
+    const [a, b] = host.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  return host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd') || host === '::';
+}
+async function fetchPublic(url, { headers = {}, timeoutMs = 12000, signal = null } = {}) {
+  let current = new URL(String(url));
+  const initialLoopback = isLoopbackHost(current.hostname);
+  const ctrl = signal ? null : new AbortController();
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  let currentHeaders = { ...headers };
+  try {
+    for (let hop = 0; hop <= 5; hop += 1) {
+      const loopback = isLoopbackHost(current.hostname);
+      if (current.protocol !== 'https:' && !(current.protocol === 'http:' && loopback && initialLoopback)) {
+        throw new Error('URL fonte non sicuro: solo HTTPS (HTTP solo loopback di test)');
+      }
+      if (!loopback && isPrivateHost(current.hostname)) throw new Error('URL fonte verso host privato bloccato');
+      if (current.username || current.password) throw new Error('URL fonte con credenziali bloccato');
+      const res = await fetch(current.toString(), {
+        signal: signal || ctrl.signal, redirect: 'manual', headers: currentHeaders,
+      });
+      if (![301, 302, 303, 307, 308].includes(res.status)) return res;
+      const location = res.headers.get('location');
+      if (!location || hop === 5) throw new Error(`redirect fonte non valido (HTTP ${res.status})`);
+      const next = new URL(location, current);
+      if (next.origin !== current.origin) {
+        currentHeaders = Object.fromEntries(Object.entries(currentHeaders)
+          .filter(([k]) => !/authorization|api[-_]?key|hibp|x-windy/i.test(k)));
+      }
+      try { if (res.body) await res.body.cancel(); } catch { /* ignorato */ }
+      current = next;
+    }
+    throw new Error('troppi redirect dalla fonte');
+  } finally { if (timer) clearTimeout(timer); }
 }
 function cacheSet(url, data) {
-  cache.set(url, { at: Date.now(), data });
-  if (cache.size > 300) cache.delete(cache.keys().next().value);
+  const now = Date.now();
+  cache.set(url, { at: now, data });
+  if (cache.size > 300) {
+    for (const [k, v] of cache) if (now - v.at > CACHE_TTL_MS) cache.delete(k);
+    while (cache.size > 300) cache.delete(cache.keys().next().value);
+  }
 }
 async function cachedJson(url, { timeoutMs = 9000 } = {}) {
   const hit = cache.get(url);
@@ -149,10 +225,9 @@ async function cachedJson(url, { timeoutMs = 9000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetchPublic(url, {
       signal: ctrl.signal,
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-      redirect: 'follow',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} dalla fonte`);
     const data = JSON.parse(await readLimitedText(res));
@@ -174,11 +249,21 @@ function safeHttpUrl(value) {
 }
 function result({ title, kind, source, sourceUrl, confidence, confidenceReason, description, meta, publishedAt }) {
   sourceUrl = safeHttpUrl(sourceUrl);
+  const cleanTitle = String(title || '(senza titolo)').slice(0, 300);
+  const cleanKind = ['fact', 'inference', 'pivot'].includes(kind) ? kind : 'inference';
+  const cleanConfidence = Number.isFinite(Number(confidence))
+    ? Math.max(0, Math.min(100, Math.round(Number(confidence)))) : 0;
+  const cleanPublished = publishedAt && !Number.isNaN(Date.parse(publishedAt))
+    ? String(publishedAt) : null;
   return {
-    id: crypto.createHash('sha1').update(`${kind}|${source}|${title}|${sourceUrl || ''}`).digest('hex').slice(0, 16),
-    title, kind, source, sourceUrl: sourceUrl || null,
-    collectedAt: nowIso(), publishedAt: publishedAt || null,
-    confidence, confidenceReason, description: description || '', meta: meta || {},
+    id: crypto.createHash('sha1').update(`${cleanKind}|${source}|${cleanTitle}|${sourceUrl || ''}`).digest('hex').slice(0, 16),
+    title: cleanTitle, kind: cleanKind, source: String(source || 'Fonte').slice(0, 160),
+    sourceUrl: sourceUrl || null,
+    collectedAt: nowIso(), publishedAt: cleanPublished,
+    confidence: cleanConfidence,
+    confidenceReason: String(confidenceReason || '').slice(0, 600),
+    description: String(description || '').slice(0, 2000),
+    meta: meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {},
   };
 }
 const enc = encodeURIComponent;
@@ -214,7 +299,10 @@ async function gdeltNews(query, max = 12) {
 }
 function parseGdeltDate(s) {
   const m = String(s || '').match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
-  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
+  if (!m) return null;
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`;
+  const d = new Date(iso);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(`${m[1]}-${m[2]}-${m[3]}`) ? iso : null;
 }
 
 /* Fallback notizie: feed RSS pubblici quando GDELT limita (429) o e' lento. */
@@ -229,7 +317,7 @@ async function cachedText(url, { timeoutMs = 12000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml' } });
+    const res = await fetchPublic(url, { signal: ctrl.signal, headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml' } });
     if (!res.ok) throw new Error(`HTTP ${res.status} dalla fonte`);
     const text = await readLimitedText(res);
     cacheSet(url, text);
@@ -815,6 +903,8 @@ function systemConfig() {
     exposure: { hibpConfigured: Boolean(HIBP_API_KEY), passwordCheck: 'k-anonymity' },
     social: { youtubeConfigured: Boolean(YOUTUBE_API_KEY), githubTokenConfigured: Boolean(GITHUB_TOKEN), apiPlatforms: ['github', 'bluesky', 'mastodon', 'reddit'], pivotPlatforms: SOCIAL_PIVOT_ONLY },
     version: VERSION,
+    security: authLib.securityStatus(process.env),
+    v1: typeof v1.v1ConnectorStatus === 'function' ? v1.v1ConnectorStatus() : {},
   };
 }
 
@@ -892,8 +982,8 @@ async function fetchJsonHeaders(url, headers, { timeoutMs = 12000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal, redirect: 'follow',
+    const res = await fetchPublic(url, {
+      signal: ctrl.signal,
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...headers },
     });
     const text = await readLimitedText(res);
@@ -1381,8 +1471,8 @@ async function hibpFetch(pathname, { timeoutMs = 15000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${HIBP_BASE_URL}${pathname}`, {
-      signal: ctrl.signal, redirect: 'follow',
+    const res = await fetchPublic(`${HIBP_BASE_URL}${pathname}`, {
+      signal: ctrl.signal,
       headers: {
         'User-Agent': 'ARGUS-OSINT (esposizione lecita difensiva)',
         Accept: 'application/json',
@@ -1464,8 +1554,8 @@ async function passwordRange(prefix) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
-    const res = await fetch(`${PWNED_PASSWORDS_BASE_URL}/range/${clean}`, {
-      signal: ctrl.signal, redirect: 'follow',
+    const res = await fetchPublic(`${PWNED_PASSWORDS_BASE_URL}/range/${clean}`, {
+      signal: ctrl.signal,
       headers: { 'User-Agent': 'ARGUS-OSINT (k-anonymity)', 'Add-Padding': 'true' },
     });
     if (!res.ok) throw new Error(`Pwned Passwords ha risposto HTTP ${res.status}.`);
@@ -1713,8 +1803,8 @@ async function fetchPublicJson(url, { headers = {}, timeoutMs = 12000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal, redirect: 'follow',
+    const res = await fetchPublic(url, {
+      signal: ctrl.signal,
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...headers },
     });
     const text = await readLimitedText(res);
@@ -2335,7 +2425,7 @@ async function runSearch(query, requestedType) {
       ['Google News', `https://news.google.com/search?q=${enc(query)}&hl=it&gl=IT`],
     ]));
   } else if (type === 'domain' || type === 'email') {
-    const domain = type === 'email' ? query.split('@')[1].toLowerCase() : extractDomain(query);
+    const domain = type === 'email' ? String(query.split('@')[1] || '').toLowerCase() : extractDomain(query);
     normalized = type === 'email' ? query.trim().toLowerCase() : domain;
     summary = type === 'email'
       ? `Analisi del dominio ${domain} dell'indirizzo email (non del titolare della casella).`
@@ -2541,15 +2631,22 @@ async function dashboard() {
   }
   try {
     const data = await cachedJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
-    out.quakes = (data.features || []).slice(0, 12).map((f) => ({
-      place: f.properties.place, mag: f.properties.mag,
-      time: new Date(f.properties.time).toISOString(),
-      url: f.properties.url,
-      lon: f.geometry && f.geometry.coordinates[0], lat: f.geometry && f.geometry.coordinates[1],
-    }));
+    out.quakes = (Array.isArray(data.features) ? data.features : []).slice(0, 24).map((f) => {
+      const props = (f && f.properties) || {};
+      const coords = f && f.geometry && Array.isArray(f.geometry.coordinates) ? f.geometry.coordinates : [];
+      const time = Number(props.time);
+      return {
+        place: String(props.place || 'Luogo non dichiarato').slice(0, 200),
+        mag: Number.isFinite(Number(props.mag)) ? Number(props.mag) : null,
+        time: Number.isFinite(time) && !Number.isNaN(new Date(time).getTime()) ? new Date(time).toISOString() : null,
+        url: safeHttpUrl(props.url),
+        lon: validCoords(coords[1], coords[0]) ? Number(coords[0]) : null,
+        lat: validCoords(coords[1], coords[0]) ? Number(coords[1]) : null,
+      };
+    }).filter((q) => q.time && q.mag !== null).slice(0, 12);
     out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'ok' });
   } catch (e) { out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'error', detail: String(e.message || e) }); }
-  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl', 'Webcam pubbliche (catalogo/Windy)', 'Difesa IP (InternetDB/DNSBL/Tor)', 'Esposizione lecita (HIBP/k-anonymity/DNS)', 'Social pubblico (GitHub/Bluesky/Mastodon + pivot)']) {
+  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl', 'Webcam pubbliche (catalogo/Windy)', 'Difesa IP (InternetDB/DNSBL/Tor)', 'Esposizione lecita (HIBP/k-anonymity/DNS)', 'Social pubblico (GitHub/Bluesky/Mastodon + pivot)', 'Cyber intelligence (crt.sh/CISA KEV/NVD)', 'Aziende e registri (GLEIF/TED/sanzioni pivot)', 'Geo intelligence (Open-Meteo/OpenSky)', 'Verifica media (Wayback/Fact Check)']) {
     out.connectors.push({ name, status: 'ready' });
   }
   return out;
@@ -2561,7 +2658,7 @@ function securityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'",
     "script-src 'self' https://unpkg.com",
@@ -2608,27 +2705,95 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/healthz' || pathname === '/api/health') return sendJson(res, 200, { ok: true, service: 'argus-osint', version: VERSION, time: nowIso() });
 
     if (pathname === '/api/login' && req.method === 'POST') {
-      if (!APP_PASSWORD) return sendJson(res, 503, { error: 'APP_PASSWORD non configurata sul server.' });
       const ip = clientIp(req);
       if (loginBlocked(ip)) return sendJson(res, 429, { error: 'Troppi tentativi. Riprova tra qualche minuto.' });
       const body = await readBody(req);
-      if (typeof body.password === 'string' && timingSafeEqualStr(body.password, APP_PASSWORD)) {
+      const username = String(body.username || process.env.ARGUS_ADMIN_USERNAME || 'admin').trim().slice(0, 80);
+      const auth = authLib.authenticate(
+        { username, password: body.password, totp: body.totp },
+        process.env,
+        totpReplayGuard,
+      );
+      if (auth.ok && auth.user) {
         loginAttempts.delete(ip);
-        const secure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
-        res.setHeader('Set-Cookie', `osint_session=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure ? '; Secure' : ''}`);
-        return sendJson(res, 200, { ok: true });
+        recordAccess('login-ok', auth.user, ip);
+        const secure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+        res.setHeader('Set-Cookie', `osint_session=${makeSession(auth.user)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? '; Secure' : ''}`);
+        return sendJson(res, 200, { ok: true, user: auth.user });
       }
       loginFailed(ip);
-      return sendJson(res, 401, { error: 'Password errata.' });
+      recordAccess('login-failed', { username, role: null }, ip);
+      const status = auth.code === 'totp_required' || auth.code === 'totp_invalid' ? 401 : 401;
+      return sendJson(res, status, { error: auth.error || 'Credenziali non valide.', code: auth.code || 'invalid_credentials' });
     }
     if (pathname === '/api/logout' && req.method === 'POST') {
-      res.setHeader('Set-Cookie', 'osint_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+      const user = sessionUser(req);
+      const token = parseCookies(req).osint_session;
+      if (token) sessionRevocations.add(token);
+      recordAccess('logout', user, clientIp(req));
+      const secure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+      res.setHeader('Set-Cookie', `osint_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? '; Secure' : ''}`);
       return sendJson(res, 200, { ok: true });
     }
     if (pathname.startsWith('/api/')) {
-      if (!isAuthed(req)) return sendJson(res, 401, { error: 'Sessione richiesta.' });
-      if (pathname === '/api/session') return sendJson(res, 200, { ok: true, authenticated: true });
+      const user = sessionUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Sessione richiesta.' });
+      if (!authLib.canAccess(user.role, req.method, pathname)) {
+        return sendJson(res, 403, { error: `Ruolo ${user.role}: operazione non consentita.` });
+      }
+      if (pathname === '/api/session') return sendJson(res, 200, { ok: true, authenticated: true, user });
       if (pathname === '/api/config') return sendJson(res, 200, systemConfig());
+      if (pathname === '/api/security/status' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true, version: VERSION, user,
+          ...authLib.securityStatus(process.env),
+          accessAudit: user.role === 'admin' ? accessAudit.slice(0, 20) : [],
+          hardening: [
+            'APP_PASSWORD lunga e unica, solo in env Render.',
+            'SESSION_SECRET generata da Render, mai nel repo.',
+            'Attiva ARGUS_TOTP_SECRET per 2FA admin se condividi l accesso.',
+            'Utenti aggiuntivi solo hash scrypt in ARGUS_USERS_JSON.',
+            'Ruolo observer per sola lettura/ricerca; analyst per lavoro operativo.',
+            'Chiavi API opzionali solo env sync:false; ruotale se esposte.',
+            'Render Free: nessun monitoraggio continuo; casi e watchlist nel browser, esporta backup.',
+          ],
+        });
+      }
+      if (['/api/cyber', '/api/companies', '/api/geo', '/api/media/verify'].includes(pathname) && req.method === 'POST') {
+        if (apiRateLimited(clientIp(req), 'v1', 60, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe richieste v1.0: riprova tra un minuto.' });
+        const body = await readBody(req);
+        try {
+          if (pathname === '/api/cyber') {
+            const query = String(body.query || '').trim().slice(0, 300);
+            if (!query) return sendJson(res, 400, { error: 'Query cyber vuota.' });
+            const kind = ['auto', 'domain', 'cve', 'url', 'keyword'].includes(body.kind) ? body.kind : 'auto';
+            return sendJson(res, 200, await v1.cyberSearch({ query, kind }));
+          }
+          if (pathname === '/api/companies') {
+            const query = String(body.query || '').trim().slice(0, 200);
+            if (!query) return sendJson(res, 400, { error: 'Query aziende vuota.' });
+            const kind = ['auto', 'entity', 'sanctions', 'tenders'].includes(body.kind) ? body.kind : 'auto';
+            return sendJson(res, 200, await v1.companiesSearch({ query, kind }));
+          }
+          if (pathname === '/api/geo') {
+            const lat = body.lat === '' || body.lat === null || body.lat === undefined ? null : Number(body.lat);
+            const lon = body.lon === '' || body.lon === null || body.lon === undefined ? null : Number(body.lon);
+            if ((lat === null) !== (lon === null) || (lat !== null && !validCoords(lat, lon))) {
+              return sendJson(res, 400, { error: 'Coordinate non valide: lat -90..90, lon -180..180.' });
+            }
+            const radiusKm = Number.isFinite(Number(body.radiusKm)) ? Math.max(1, Math.min(500, Number(body.radiusKm))) : 50;
+            return sendJson(res, 200, await v1.geoSearch({
+              lat, lon, place: String(body.place || '').trim().slice(0, 160), radiusKm,
+            }));
+          }
+          const mediaUrl = String(body.url || '').trim().slice(0, 1000);
+          const claim = String(body.claim || '').trim().slice(0, 500);
+          if (!mediaUrl && !claim) return sendJson(res, 400, { error: 'Indica URL da verificare o affermazione.' });
+          return sendJson(res, 200, await v1.mediaVerify({ url: mediaUrl, claim }));
+        } catch (err) {
+          return sendJson(res, 502, { error: String(err.message || err) });
+        }
+      }
       if (pathname === '/api/ai/models' && req.method === 'GET') {
         if (apiRateLimited(clientIp(req), 'ai', 30, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe richieste IA: riprova tra un minuto.' });
         try { return sendJson(res, 200, await aiProxyFetch('/models', { timeoutMs: 20000 })); }
@@ -2767,8 +2932,11 @@ const server = http.createServer(async (req, res) => {
     try { decoded = decodeURIComponent(pathname); } catch { decoded = pathname; }
     const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
     const filePath = path.resolve(PUBLIC_DIR, rel);
-    if (!(filePath === PUBLIC_DIR || filePath.startsWith(PUBLIC_DIR + path.sep))
-      || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    let realPath = null;
+    try { realPath = fs.realpathSync(filePath); } catch { realPath = null; }
+    const realPublic = fs.realpathSync(PUBLIC_DIR);
+    if (!realPath || !(realPath === realPublic || realPath.startsWith(realPublic + path.sep))
+      || fs.statSync(realPath).isDirectory()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Non trovato');
     }
@@ -2776,7 +2944,7 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream',
       'Cache-Control': rel === 'index.html' ? 'no-cache' : 'public, max-age=3600',
     });
-    return fs.createReadStream(filePath).pipe(res);
+    return fs.createReadStream(realPath).pipe(res);
   } catch (err) {
     return sendJson(res, 500, { error: 'Errore interno', detail: String(err && err.message || err) });
   }
@@ -2802,4 +2970,5 @@ module.exports = {
   mapGitHubUsers, mapGitHubRepos, mapBlueskyActors, mapBlueskyPosts,
   mapMastodonAccounts, mapMastodonStatuses, mapYouTubeItems, mapRedditItems,
   correlateElements, extractHashtags, extractDomains, extractMentions,
+  fetchPublic, isPrivateHost, sessionUser, authLib, v1,
 };

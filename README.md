@@ -4,7 +4,7 @@
 
 > Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
 
-Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+Workstation OSINT **lecita e verificabile** v1.0.0 in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
@@ -30,12 +30,17 @@ Variabili ambiente (vedi `.env.example`):
 | `ABUSEIPDB_API_KEY` / `GREYNOISE_API_KEY` | Reputazione IP opzionale (chiavi gratuite). Senza: InternetDB/DNSBL/Tor restano attivi. |
 | `HIBP_API_KEY` | Esposizione lecita: chiave Have I Been Pwned con abbonamento per controllo email/dominio via API. Senza: pivot gratuiti, password k-anonymity e igiene DNS restano attivi. |
 | `YOUTUBE_API_KEY` | Social: YouTube Data API v3 opzionale. Senza: YouTube resta pivot di ricerca pubblica. GitHub/Bluesky/Mastodon senza chiave. |
+| `ARGUS_ADMIN_USERNAME` / `ARGUS_USERS_JSON` / `ARGUS_TOTP_SECRET` | Ruoli e 2FA opzionali. `APP_PASSWORD` resta admin; utenti aggiuntivi solo hash scrypt; TOTP solo admin. |
+| `NVD_API_KEY` / `URLHAUS_AUTH_KEY` / `THREATFOX_AUTH_KEY` / `PHISHTANK_APP_KEY` / `GOOGLE_SAFE_BROWSING_API_KEY` | Cyber intelligence opzionale. Senza: crt.sh/CISA KEV e pivot/stati onesti. |
+| `OPENCORPORATES_API_KEY` | Aziende opzionale. GLEIF/TED pubblici; sanzioni UE/OFAC pivot ufficiali. |
+| `OPENSKY_USERNAME` / `OPENSKY_PASSWORD` | Geo opzionale: OpenSky anonimo ha limiti stretti. |
+| `FACTCHECK_API_KEY` | Verifica media opzionale. Wayback CDX pubblico. |
 
 ## Test
 
 ```bash
 npm run check   # controllo sintassi
-npm test        # smoke test: auth, API, deep/dark, webcam, intreccio, IDS/IPS, esposizione lecita e social/correlazione (mock HIBP/Pwned Passwords/GitHub/Bluesky/Mastodon), proxy IA e Tor con mock locali
+npm test        # smoke test completi v1.0: auth/ruoli/TOTP, connettori v1 con mock, API, deep/dark, webcam, intreccio, IDS/IPS, esposizione, social/correlazione, proxy IA e Tor mock
 ```
 
 ## Deploy su Render (Free, nessuna carta)
@@ -66,6 +71,11 @@ Limiti del piano Free, dichiarati anche in UI:
 | Webcam pubbliche | Catalogo curato verificato (SkylineWebcams, EarthCam, Autostrade, CCISS, MeteoAM) + Windy API con chiave gratuita + pivot leciti | Solo visione pubblica; niente telecamere insicure/private |
 | Esposizione lecita | Have I Been Pwned API v3 (chiave opzionale), Pwned Passwords k-anonymity, DNS pubblico SPF/DMARC/DKIM/MX/CAA/DNSSEC, GDELT/RSS menzioni, catalogo opt-out ufficiale | Solo asset propri/autorizzati; metadati, mai contenuti rubati |
 | Social pubblico | GitHub API, Bluesky/AT Protocol, Mastodon API, Reddit endpoint pubblico, YouTube Data API con chiave opzionale; X/Instagram/Facebook/Threads/LinkedIn/TikTok solo pivot | Solo profili/contenuti pubblici; niente login/scraping/privati |
+
+| Cyber | crt.sh, CISA KEV, NVD, passive DNS pubblico, URLhaus/ThreatFox/PhishTank/Safe Browsing con chiavi opzionali | Nessuna scansione attiva; senza chiavi reputazione = pivot/stato onesto |
+| Aziende | GLEIF LEI, TED EU, OpenCorporates opzionale, sanzioni UE/OFAC e ANAC pivot | Omonimia sempre segnalata; visure complete a pagamento |
+| Geo | Open-Meteo, OpenSky ADS-B, pivot AIS/satelliti/allerte | OpenSky anonimo limitato; AIS senza API gratuita affidabile integrata |
+| Verifica media | Wayback CDX, Fact Check Tools opzionale, C2PA locale | Trasparenza, non verdetto di verità/autenticità |
 
 Ogni risposta dei connettori è in cache 5 minuti lato server, con timeout, limite di dimensione e stato dichiarato in UI. Nessun risultato inventato: se una fonte non risponde, l'errore viene mostrato.
 
@@ -163,6 +173,40 @@ Pannello «Immagini & Privacy»: caricamento locale (drag&drop o selettore), ant
 - Caso/audit/export registrano solo metadati non sensibili (hash, conteggio volti oscurati, EXIF presente/rimosso), mai l'immagine.
 
 
+## ARGUS v1.0.0 — gli 8 moduli
+
+### 1. Cyber intelligence
+Pannello dedicato (`POST /api/cyber`): **crt.sh** per certificati/sottodomini di un dominio (deduplica e limiti), **CISA KEV** per vulnerabilità sfruttate note (ricerca CVE/vendor/prodotto), **NVD** per CVE/parola chiave (`NVD_API_KEY` opzionale; senza chiave uso pubblico limitato o errore dichiarato), passive DNS pubblico dove risponde lecitamente, reputazione URL solo con chiavi opzionali (`URLHAUS_AUTH_KEY`, `THREATFOX_AUTH_KEY`, `PHISHTANK_APP_KEY`, `GOOGLE_SAFE_BROWSING_API_KEY`): senza chiavi stato onesto e pivot, mai un falso «sicuro». Nessuna scansione attiva o exploit.
+
+### 2. Aziende e registri
+Pannello dedicato (`POST /api/companies`): **GLEIF LEI** pubblico, **TED EU** appalti dove l'API risponde, **OpenCorporates** con `OPENCORPORATES_API_KEY` opzionale (pivot senza), liste **sanzioni UE/OFAC** come pivot ufficiali con avviso omonimia (dataset pesanti/non API stabili: nessun esito inventato), ANAC pivot. Dossier salvabile nel caso con evidenze.
+
+### 3. Geo intelligence
+Pannello dedicato (`POST /api/geo`): luogo o coordinate, **Open-Meteo** gratuito, **OpenSky** voli pubblici ADS-B anonimo con limiti stretti (credenziali opzionali), marker/elenco coordinate, pivot dichiarati per navi AIS (nessuna API gratuita affidabile integrata: MarineTraffic/VesselFinder), satelliti Copernicus/NASA Worldview e allerte MeteoAM/Protezione Civile. Si intreccia con webcam/posizioni/notizie esistenti.
+
+### 4. Casi veri
+Multi-caso locale con migrazione automatica del caso v0.4, selettore caso attivo, entità, note, timeline/audit, allegati come soli metadati + hash SHA-256 locale (mai file interi in localStorage), **catena di custodia** con hash concatenato e verifica integrità, backup/import JSON validato, report HTML stampabile/PDF via stampa browser con copertina A.R.G.U.S., evidenze, confidenze, limiti e hash report. Export Markdown/JSON esistenti restano.
+
+### 5. Allerte e watchlist evoluta
+Watchlist unificata locale (menzioni, dominio/certificati, esposizione, social, geo) con snapshot, diff novità, storico allerte, soglie, silenziamento, badge e Notification API solo su consenso. Controllo on-demand e al login se attivato. **Limite Render Free**: niente monitoraggio continuo server; `scripts/check-health.example.sh` è un esempio cron senza segreti per self-hosting/controllo servizio, non un monitor watchlist server-side.
+
+### 6. Verifica media
+Pannello dedicato (`POST /api/media/verify`): storico **Wayback CDX**, Save Page Now solo pivot (ARGUS non innesca salvataggi server), **Google Fact Check Tools** con `FACTCHECK_API_KEY` opzionale (pivot senza), checklist trasparenza con punteggio spiegato, rilevamento locale presenza manifest **C2PA/JUMBF** in JPEG/PNG (presente/assente/non verificabile, nessuna prova di autenticità) e pivot verificatore ufficiale. L'URL utente non viene fetchato dal server (anti-SSRF).
+
+### 7. Playbook guidati
+Ricette per verifica azienda, dominio sospetto, evento/notizia, esposizione personale, profilo pubblico, luogo/webcam e IP difensivo: obiettivo, input, passi/moduli, criteri di stop, evidenze attese, avvisi legali, precompilazione moduli e progresso nel caso. Playbook personalizzati locali semplici.
+
+### 8. Sicurezza d'accesso
+Ruoli **admin/analyst/observer** con permessi UI/API: observer sola lettura/ricerca (niente IA chat/regole IPS), analyst operativo, admin completo. Compatibilità: `APP_PASSWORD` resta admin (`ARGUS_ADMIN_USERNAME` opzionale). Utenti aggiuntivi via `ARGUS_USERS_JSON` con soli hash scrypt generati da `node scripts/hash-password.js --stdin` (mai password in argv/repo). **2FA TOTP** admin opzionale via `ARGUS_TOTP_SECRET` (generazione: `node scripts/hash-password.js --totp-secret`), anti-replay in memoria. Sessioni firmate con scadenza (`ARGUS_SESSION_TTL_HOURS`, default 8), revoca al logout, cookie HttpOnly/SameSite/Secure su HTTPS, rate limit login, audit accessi senza segreti e pannello sicurezza con checklist hardening. Limiti: TOTP globale admin (non per-utente), replay/revoche in memoria singolo processo.
+
+## Changelog
+
+### v1.0.0 (24/12/2026)
+- Aggiunti gli 8 moduli: cyber intelligence, aziende/registri, geo intelligence, casi veri multi-caso con catena di custodia/report stampabile, allerte/watchlist evoluta, verifica media/C2PA locale, playbook guidati, sicurezza ruoli/2FA.
+- Ricontrollo bug: fetch fonti con redirect validati anti-SSRF e rimozione header sensibili cross-origin, lettura risposte in streaming con tetto 6 MB, risultati con confidenza/tipo/date normalizzati, geolocalizzazione webcam non più bloccata da Permissions-Policy, statici con realpath anti-symlink, email senza dominio senza crash, confidenze client clampate anti-XSS da storage.
+- Test estesi: smoke principale, auth/ruoli/TOTP, connettori v1 con mock.
+
+
 ## Sicurezza
 
 - Login a password con confronto timing-safe, rate limit (8 tentativi falliti / 10 minuti per IP; limiti anche su ricerche e IA).
@@ -181,5 +225,5 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 
 - Connettori a pagamento autorizzati (Registro Imprese, visure PRA in workflow documentale).
 - Entity resolution assistita con cluster omonimi e conferma umana.
-- Alert su nomi/aziende/domini/aree; collaborazione multiutente con ruoli e MFA.
-- Archivio prove con hash SHA-256 e database persistente (piano a pagamento o self-hosted).
+- Database persistente e monitoraggio continuo solo con piano a pagamento o self-hosted (Render Free resta locale/on-demand).
+- TOTP per-utente con store utenti vero, se ARGUS verrà condiviso oltre il singolo amministratore.

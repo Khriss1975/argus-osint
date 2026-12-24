@@ -1,5 +1,5 @@
 {
-  "description": "ARGUS OSINT lecito e verificabile in stile HUD Stark: notizie, entita pubbliche, domini, IP con difesa IDS/IPS preliminare, indirizzi, telefoni, targhe, webcam pubbliche, deep web, esposizione lecita difensiva e IA locale da fonti pubbliche/ufficiali.",
+  "description": "ARGUS v1.0 OSINT lecito e verificabile in stile HUD Stark: cyber intelligence, aziende/registri, geo intelligence, casi locali con catena di custodia, allerte, verifica media, playbook, ruoli/2FA, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
   "engines": {
     "node": ">=20"
   },
@@ -7,9 +7,9 @@
   "name": "argus-osint",
   "private": true,
   "scripts": {
-    "check": "node --check server.js && node --check public/app.js && node --check public/image-privacy.js && node --check test/smoke.js",
+    "check": "node --check server.js && node --check lib/auth.js && node --check lib/v1-connectors.js && node --check scripts/hash-password.js && node --check public/app.js && node --check public/v1.js && node --check public/image-privacy.js && node --check test/smoke.js && node --check test/auth-smoke.js && node --check test/v1-connectors-smoke.js",
     "start": "node server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js && node test/auth-smoke.js && node test/v1-connectors-smoke.js"
   },
-  "version": "0.4.0"
+  "version": "1.0.0"
 }

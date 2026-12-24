@@ -1,0 +1,131 @@
+/* A.R.G.U.S. v1.0 — moduli aggiuntivi. Coerente con styles.css:
+   Stark ciano/oro, variabili ereditate con fallback autonomi. */
+:root{
+  --v1-cyan:var(--cyan,#00d4ff);
+  --v1-cyan2:var(--cyan2,#6ee7ff);
+  --v1-gold:var(--gold,#ffb81c);
+  --v1-line:var(--line,rgba(0,212,255,.34));
+  --v1-muted:var(--muted,#9fc6d8);
+  --v1-text:var(--text,#e6f6ff);
+}
+
+/* griglia pannelli v1 */
+.v1-panels{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:18px;
+  align-items:start;
+}
+.v1-panel{min-width:0}
+.v1-panel.v1-wide{grid-column:1 / -1}
+.v1-panel h4{margin-top:20px}
+.v1-panel label{display:block;margin:0 0 6px}
+.v1-panel textarea{margin-top:2px}
+.v1-panel .file-label{display:inline-block;margin:8px 0}
+
+/* controlli */
+.v1-controls{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 220px auto;
+  gap:12px;
+  align-items:end;
+  margin-top:8px;
+}
+.v1-controls-geo{grid-template-columns:minmax(0,1.4fr) 150px 150px 130px}
+.v1-controls-watch{grid-template-columns:190px minmax(0,1fr) 140px auto}
+.v1-controls-media{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.v1-controls-entity{grid-template-columns:170px minmax(0,1fr) minmax(0,1fr) auto}
+.v1-control-action{display:flex;align-items:end;padding-bottom:1px}
+.v1-control-action .btn-primary,.v1-control-action .btn-ghost{white-space:nowrap}
+.v1-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.v1-inline-check{display:inline-flex;align-items:center;gap:8px;text-transform:none;letter-spacing:.02em;font-size:.9rem;color:var(--v1-text)}
+.v1-inline-check input{width:auto;accent-color:var(--v1-cyan)}
+
+/* card / badge / risultati */
+.v1-results{margin-top:14px}
+.v1-card .meta-line{overflow-wrap:anywhere}
+.v1-badge-gold{color:#1d1200;background:var(--v1-gold);font-weight:800;border-color:transparent}
+.v1-alert-badge{
+  display:inline-block;margin-left:8px;padding:2px 9px;border-radius:99px;
+  background:var(--v1-gold);color:#1d1200;font-weight:800;letter-spacing:.08em;
+  box-shadow:0 0 14px rgba(255,184,28,.65);
+}
+.v1-ok{color:var(--v1-cyan2)}
+.v1-hash{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.74rem;overflow-wrap:anywhere;color:var(--v1-muted)}
+.v1-custody li{margin-bottom:10px;line-height:1.5}
+.v1-watch-list{max-height:420px}
+.v1-watch-item{align-items:flex-start}
+.v1-silenced{opacity:.55}
+.v1-row-actions{margin:0;flex-wrap:wrap}
+.v1-alert-new{border-left:3px solid var(--v1-gold);padding-left:10px}
+#alertsHistory li{margin-bottom:10px;line-height:1.5}
+
+/* checklist media / playbook */
+.v1-check-group{display:grid;gap:9px;margin:12px 0}
+.v1-check-group .check{display:flex;align-items:flex-start;gap:9px;text-transform:none;letter-spacing:.02em;font-size:.92rem;color:var(--v1-text);cursor:pointer}
+.v1-check-group input[type="checkbox"]{width:auto;margin-top:3px;accent-color:var(--v1-cyan);flex:0 0 auto}
+.v1-playbook-grid{margin-top:14px}
+.v1-playbook-steps{margin:10px 0;padding-left:24px;display:grid;gap:9px;color:var(--v1-muted);line-height:1.55}
+.v1-playbook-steps .check{display:flex;align-items:flex-start;gap:9px;cursor:pointer;text-transform:none;letter-spacing:.02em;font-size:.94rem;color:var(--v1-text)}
+.v1-playbook-steps input[type="checkbox"]{width:auto;margin-top:3px;accent-color:var(--v1-gold);flex:0 0 auto}
+#playbookRun{margin-top:16px}
+#playbookRun:empty{display:none}
+
+/* sicurezza: griglia chiave/valore */
+.v1-kv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.v1-kv-grid>div{
+  border:1px solid var(--v1-line);border-radius:12px;padding:13px 15px;
+  background:rgba(3,22,38,.78);display:grid;gap:5px;min-width:0;
+}
+.v1-kv-grid span{font-size:.68rem;letter-spacing:.24em;text-transform:uppercase;color:var(--v1-cyan2)}
+.v1-kv-grid strong{overflow-wrap:anywhere;color:var(--v1-text)}
+
+/* ruolo observer: bottoni disabilitati leggibili, non invisibili */
+body[data-role="observer"] button:disabled{cursor:not-allowed;opacity:.5}
+.v1-panel button:disabled{cursor:not-allowed}
+
+/* focus visibile e accessibilita' */
+.v1-panel :focus-visible,
+#loginView :focus-visible{
+  outline:2px solid var(--v1-gold);
+  outline-offset:2px;
+}
+.v1-panel input[type="checkbox"]:focus-visible{outline-offset:3px}
+@media (prefers-reduced-motion:reduce){
+  .v1-panel *{animation:none !important;transition:none !important}
+}
+
+/* responsive */
+@media (max-width:1100px){
+  .v1-controls-geo{grid-template-columns:1fr 1fr}
+  .v1-controls-entity{grid-template-columns:1fr 1fr}
+  .v1-kv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:980px){
+  .v1-panels{grid-template-columns:1fr}
+  .v1-two-col{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .v1-controls,.v1-controls-geo,.v1-controls-watch,.v1-controls-media,.v1-controls-entity{
+    grid-template-columns:1fr;
+  }
+  .v1-control-action .btn-primary,.v1-control-action .btn-ghost{width:100%}
+  .v1-kv-grid{grid-template-columns:1fr}
+  .v1-watch-item{flex-direction:column}
+  .v1-row-actions{width:100%}
+  .v1-row-actions .btn-ghost{flex:1 1 auto}
+}
+
+/* stampa: report e' in finestra dedicata con CSS proprio; qui la
+   dashboard stampata resta sobria e senza effetti. */
+@media print{
+  .v1-panels{display:block}
+  .v1-panel{
+    break-inside:avoid;box-shadow:none;backdrop-filter:none;clip-path:none;
+    border:1px solid #999;background:#fff;color:#111;margin-bottom:16px;
+  }
+  .v1-panel .muted,.v1-panel p,.v1-panel li,.v1-panel small{color:#222}
+  .v1-panel .btn-primary,.v1-panel .btn-ghost,.v1-panel .file-label,
+  .v1-panel input,.v1-panel select,.v1-panel textarea{display:none !important}
+  .v1-panel a{color:#111}
+}
