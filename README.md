@@ -1,8 +1,10 @@
-# ARGUS — Advanced Research & Global Understanding System
+# A.R.G.U.S.
+
+**Advanced Research & Global Understanding System**
 
 > Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
 
-Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
@@ -26,12 +28,14 @@ Variabili ambiente (vedi `.env.example`):
 | `ENABLE_DARKWEB` / `TOR_SOCKS_PROXY` | Connettore Tor opzionale, **spento di default**. Solo self-hosted con Tor locale. |
 | `WINDY_WEBCAMS_API_KEY` | Webcam Windy API v3 (chiave gratuita da api.windy.com/keys). Senza: catalogo curato + pivot. |
 | `ABUSEIPDB_API_KEY` / `GREYNOISE_API_KEY` | Reputazione IP opzionale (chiavi gratuite). Senza: InternetDB/DNSBL/Tor restano attivi. |
+| `HIBP_API_KEY` | Esposizione lecita: chiave Have I Been Pwned con abbonamento per controllo email/dominio via API. Senza: pivot gratuiti, password k-anonymity e igiene DNS restano attivi. |
+| `YOUTUBE_API_KEY` | Social: YouTube Data API v3 opzionale. Senza: YouTube resta pivot di ricerca pubblica. GitHub/Bluesky/Mastodon senza chiave. |
 
 ## Test
 
 ```bash
 npm run check   # controllo sintassi
-npm test        # smoke test: auth, API, deep/dark, webcam, intreccio, IDS/IPS, proxy IA e Tor con mock locali
+npm test        # smoke test: auth, API, deep/dark, webcam, intreccio, IDS/IPS, esposizione lecita e social/correlazione (mock HIBP/Pwned Passwords/GitHub/Bluesky/Mastodon), proxy IA e Tor con mock locali
 ```
 
 ## Deploy su Render (Free, nessuna carta)
@@ -60,6 +64,8 @@ Limiti del piano Free, dichiarati anche in UI:
 | Deep web | Internet Archive, OpenAlex, Crossref, Common Crawl + pivot EUR-Lex/Registro Imprese | Archivi e pubblicazioni non indicizzati dai motori generalisti |
 | Dark web | Validazione .onion v3 (formato+checksum), Ahmia come pivot, Tor locale opzionale | Spento di default; vedi sezione dedicata |
 | Webcam pubbliche | Catalogo curato verificato (SkylineWebcams, EarthCam, Autostrade, CCISS, MeteoAM) + Windy API con chiave gratuita + pivot leciti | Solo visione pubblica; niente telecamere insicure/private |
+| Esposizione lecita | Have I Been Pwned API v3 (chiave opzionale), Pwned Passwords k-anonymity, DNS pubblico SPF/DMARC/DKIM/MX/CAA/DNSSEC, GDELT/RSS menzioni, catalogo opt-out ufficiale | Solo asset propri/autorizzati; metadati, mai contenuti rubati |
+| Social pubblico | GitHub API, Bluesky/AT Protocol, Mastodon API, Reddit endpoint pubblico, YouTube Data API con chiave opzionale; X/Instagram/Facebook/Threads/LinkedIn/TikTok solo pivot | Solo profili/contenuti pubblici; niente login/scraping/privati |
 
 Ogni risposta dei connettori è in cache 5 minuti lato server, con timeout, limite di dimensione e stato dichiarato in UI. Nessun risultato inventato: se una fonte non risponde, l'errore viene mostrato.
 
@@ -111,6 +117,50 @@ Modulo difensivo e preliminare, senza scansioni intrusive di terzi, exploit o tr
 - **Analisi IP**: Shodan InternetDB (porte/servizi/CVE pubbliche note, snapshot settimanale, senza chiave), RDAP/ASN, reverse DNS, geolocalizzazione approssimativa RIPEstat dichiarata tale, DNSBL pubbliche (Spamhaus ZEN, SpamCop, SORBS, Barracuda — `unknown` se la lista rifiuta la query, mai spacciato per pulito), lista ufficiale Tor exit, AbuseIPDB/GreyNoise con chiavi gratuite opzionali. Punteggio rischio 0-100 spiegato voce per voce (porte sensibili, CVE, blacklist, Tor/VPN/hosting, reputazione): euristico, mai verdetto assoluto. Checklist hardening mirata per host proprio.
 - **IDS preliminare**: incolla o carica un campione di log (max 400 KB, elaborato senza conservazione lato server): regole per brute force SSH/FTP, scansioni web 404/403, SQL injection, XSS, path traversal, user-agent scanner e picchi per IP; alert con severità, evidenza e IP collegabili ad analisi IP e regole IPS; regole esportabili.
 - **IPS preliminare**: generatore di regole da applicare **manualmente** (iptables, nftables, pf macOS, Windows Firewall, fail2ban) con azione block/rate-limit/monitor, durata e whitelist; loopback/LAN esclusi con avviso esplicito. ARGUS non applica regole da solo, tantomeno su Render: testale sul tuo host conservando un accesso di emergenza.
+
+
+## Esposizione lecita (difensiva)
+
+Pannello «Esposizione lecita»: controlla **la tua** esposizione o quella di asset che gestisci con autorizzazione. Niente doxxing, niente fughe dati di terzi, niente credenziali rubate o identificazione di privati.
+
+- **Email in violazioni note**: Have I Been Pwned API v3 (`breachedaccount`, header `hibp-api-key`, User-Agent ARGUS) con env opzionale `HIBP_API_KEY` (abbonamento HIBP). Solo metadati: nome violazione, data, tipi di dato esposti, descrizione ripulita. Senza chiave ARGUS dichiara «chiave non configurata» e mostra pivot gratuiti (haveibeenpwned.com, Mozilla Monitor, Google Risultati su di te): nessun risultato inventato. Errori onesti: 404 = nessuna violazione nota, 401/403 = chiave/permessi, 429 = limite.
+- **Password compromessa (gratuita)**: k-anonymity Pwned Passwords. Il browser calcola SHA-1 in locale (Web Crypto) e invia al server solo il prefisso di 5 caratteri hex; il server valida il prefisso, interroga `api.pwnedpasswords.com/range/{prefix}` con `Add-Padding` e restituisce i suffissi; il confronto avviene nel browser. La password non lascia il dispositivo, non finisce in log/audit/localStorage/export (audit: solo «controllo eseguito, esito presente/assente»).
+- **Dominio proprio**: igiene email anti-spoofing da DNS pubblico (SPF con policy, DMARC p/pct/rua, DKIM su selettori comuni, MX, CAA, DNSSEC via DoH) con punteggio 0-100 spiegato voce per voce e consigli (il caso classico: mittente falsificato perché manca DMARC forte). Con `HIBP_API_KEY` e dominio verificato sul tuo account HIBP (`breacheddomain`), aggregato delle caselle in violazioni note: conteggi per violazione, mai contenuti rubati. Senza chiave: pivot + checklist verifica proprietà.
+- **Watchlist menzioni pubbliche**: brand/dominio/username tuoi, controllo on-demand su GDELT con fallback RSS, snapshot locale (localStorage) con conteggio novità rispetto al controllo precedente e controllo leggero opzionale a ogni accesso. Nessun monitoraggio continuo lato server: Render Free si addormenta, e l'UI lo dichiara.
+- **Checklist rimozione/opt-out**: catalogo curato di pagine ufficiali (Google Risultati su di te, HIBP, Mozilla Monitor, Spokeo, BeenVerified, Whitepages verificate il 24/12/2026; Bing/Acxiom/LexisNexis/Truecaller marcate da riverificare), checkbox e note locali con progresso. Nessun invio automatico a tuo nome: apri la pagina ufficiale e compila tu.
+- Integrazione: tipo ricerca «ESPOSIZIONE LECITA», scorciatoia dal pannello risultati per email/dominio/username, audit locale senza segreti, export Markdown/JSON con sezione esposizione (mai password), sintesi nel contesto IA locale se presente.
+
+
+## Social pubblico e correlazione con evidenze
+
+Pannello «Social pubblico»: ricerca per username, nome pubblico, brand, hashtag o parola chiave, con selettore piattaforme e filtri piattaforma/confidenza. Ogni scheda mostra piattaforma, URL, data di raccolta/pubblicazione, fonte/metodo, confidenza e motivo. Salvataggio nel caso e audit locale come le altre schede.
+
+Limiti piattaforma per piattaforma, dichiarati in UI:
+
+| Piattaforma | Metodo | Limite |
+|---|---|---|
+| GitHub | API pubblica (utenti/repo) | Rate limit pubblico per IP senza token (403 dichiarato + pivot); `GITHUB_TOKEN` opzionale lo alza; solo dati pubblici |
+| Bluesky | API pubblica AT Protocol (profili/post) | Handle senza dominio provato come `*.bsky.social` |
+| Mastodon | API pubblica istanza mastodon.social | Copertura istanza + federazione visibile; ricerca può essere limitata |
+| YouTube | Data API v3 con `YOUTUBE_API_KEY` opzionale | Senza chiave: pivot di ricerca pubblica |
+| Reddit | Endpoint pubblico JSON | Solo se risponde lecitamente; 403/429 = pivot dichiarato |
+| X, Instagram, Facebook, Threads, LinkedIn, TikTok | **Solo pivot** di ricerca pubblica ufficiale | Niente scraping, niente login, niente profili privati: apri il link nel tuo browser |
+
+Presenza username con esiti distinti **trovato pubblico / non trovato / non verificabile**. Lo stesso username su piattaforme diverse è un segnale debole (omonimia, impersonificazione): ARGUS non deduce identità privata.
+
+**Correlazione con evidenze**: bacheca che collega schede social, caso salvato, ultima ricerca, posizioni, notizie ed esposizione tramite segnali espliciti (stesso username, stesso dominio/link pubblico in bio, stesso nome pubblico, hashtag/parole chiave condivisi, prossimità temporale, prossimità geografica dichiarata, menzioni reciproche pubbliche). Ogni collegamento mostra evidenze con link fonte, tipo di segnale, punti/confidenza calcolata e spiegata, data e avviso «correlazione non è identità né prova». Puoi confermare/scartare manualmente (stato locale), aggiungere note ed esportare in Markdown/JSON con evidenze; il grafo entità mostra nodi social e archi di correlazione (confermate in oro, scartate escluse). Il contesto IA locale include correlazioni confermate e segnali con confidenza, mai come fatti certi.
+
+
+## Immagini & Privacy (tutto locale nel browser)
+
+Pannello «Immagini & Privacy»: caricamento locale (drag&drop o selettore), anteprima Canvas, **nessun upload al server ARGUS** (Canvas/File API nel browser).
+
+- **Oscuramento volti**: rilevamento generico tramite **FaceDetector API del browser** se disponibile (supporto principale: Chrome/Edge recenti su alcune piattaforme; Firefox/Safari in genere non la espongono) con conteggio e bounding box; fallback onesto con rettangoli manuali cliccabili e spostabili. Pulsante «Oscura tutti» con pixelate Canvas e download copia oscurata. **Nessun riconoscimento facciale identificativo, nessun template biometrico, nessun confronto volto-nome, nessuna conservazione.**
+- **Metadati EXIF**: parser locale minimale senza dipendenze per JPEG APP1/TIFF (marca, modello, date, GPS se presente) con avvisi privacy; rimozione metadati tramite riesportazione Canvas (download copia pulita). Parsing fallito = dichiarato. Coordinate mai inviate al server; pivot mappa solo su clic esplicito con conferma; GPS escluse da export/contesto IA salvo checkbox esplicita.
+- **Hash percettivo duplicati**: dHash 64 bit locale (miniatura 9x8), confronto con hash salvati nel caso locale, distanza di Hamming con soglia spiegata (0 identica, ≤10 molto simile, >20 diversa). Nel localStorage solo hash + nome file + data, mai l'immagine intera.
+- **OCR**: non attivo di proposito. Tesseract.js da CDN richiederebbe worker/WASM e allargherebbe la CSP, rischiando di appesantire/rompere l'avvio: pulsante disabilitato con spiegazione, nessun blocco del boot (lezione splash: tutto lazy/async). 
+- **Ricerca inversa**: pivot esterni (Google Lens, Yandex Images, Bing Visual Search, TinEye) marcati come tali; caricare l'immagine su servizi terzi è scelta dell'utente e può esporre dati, nessun invio automatico.
+- Caso/audit/export registrano solo metadati non sensibili (hash, conteggio volti oscurati, EXIF presente/rimosso), mai l'immagine.
 
 
 ## Sicurezza

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ARGUS // OSINT</title>
+<title>A.R.G.U.S. // OSINT</title>
 <meta name="description" content="ARGUS — Advanced Research & Global Understanding System. Workstation OSINT lecita e verificabile: notizie, entita' pubbliche, domini, IP, indirizzi, telefoni, targhe da fonti pubbliche e ufficiali.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
@@ -29,7 +29,7 @@
 <section id="loginView" class="login-view" hidden>
   <form id="loginForm" class="login-card panel tilt">
     <div class="arc-reactor small"><span></span><span></span><span></span></div>
-    <h1>ARGUS<span>OSINT</span></h1>
+    <h1 class="argus-title">A.R.G.U.S.<span class="argus-subtitle">Advanced Research &amp; Global Understanding System</span></h1>
     <p class="login-note">Accesso riservato. Solo fonti pubbliche e ufficiali: niente doxxing, niente fughe dati, niente profili privati.</p>
     <label for="password">Password di accesso</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••••••">
@@ -44,8 +44,8 @@
     <div class="brand">
       <div class="arc-reactor mini"><span></span><span></span><span></span></div>
       <div>
-        <strong>ARGUS</strong>
-        <small>ADVANCED RESEARCH & GLOBAL UNDERSTANDING SYSTEM</small>
+        <strong class="argus-title">A.R.G.U.S.</strong>
+        <small class="argus-subtitle">Advanced Research &amp; Global Understanding System</small>
       </div>
     </div>
     <div class="top-actions">
@@ -58,6 +58,8 @@
 
   <section class="hero panel tilt">
     <div class="hero-copy">
+      <p class="argus-title hero-title">A.R.G.U.S.</p>
+      <p class="argus-subtitle hero-subtitle">Advanced Research &amp; Global Understanding System</p>
       <p class="eyebrow">// RICERCA UNIFICATA · OGNI RISULTATO CON FONTE, DATA E CONFIDENZA</p>
       <h2>Cosa vuoi <span class="glitch" data-text="verificare">verificare</span>?</h2>
       <p class="hero-note">Nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto o notizie. Il sistema interroga solo fonti pubbliche/ufficiali e dichiara i limiti: il titolare privato di telefono e targa non si ricava da qui, e chi te lo promette ti sta vendendo una fuga dati.</p>
@@ -77,6 +79,8 @@
           <option value="news">NOTIZIE</option>
           <option value="deep">DEEP WEB (ARCHIVI)</option>
           <option value="dark">DARK WEB (.ONION SICURO)</option>
+          <option value="exposure">ESPOSIZIONE LECITA (PROPRIA)</option>
+          <option value="social">SOCIAL PUBBLICO</option>
         </select>
         <input id="searchInput" type="search" placeholder="Es. example.com · +39 333 1234567 · AB123CD · Via Roma 1, Milano" autocomplete="off" required>
         <button type="submit" class="btn-primary" id="searchBtn">ESEGUI SCANSIONE</button>
@@ -124,6 +128,7 @@
     <div id="connectorStrip" class="connector-strip"></div>
     <div id="limitsBox" class="limits-box"></div>
     <div id="resultsGrid" class="results-grid"></div>
+    <div id="exposureShortcut" class="case-actions" hidden></div>
     <div id="resultsWeave" class="weave-box"></div>
   </section>
 
@@ -349,6 +354,176 @@
     </section>
   </div>
 
+
+  <div class="layout">
+    <section class="panel exposure-panel" id="exposurePanel">
+      <div class="section-head"><div><p class="eyebrow">// ESPOSIZIONE LECITA</p><h3>La tua esposizione, sotto controllo</h3></div>
+      <span class="status-pill" id="exposureStatus"><i></i> HIBP: VERIFICA…</span></div>
+      <div class="limits-box"><strong>PERIMETRO DIFENSIVO</strong>
+        <ul>
+          <li>Usa solo email, domini, username e brand <strong>tuoi o gestiti con autorizzazione</strong>.</li>
+          <li>ARGUS non recupera dati rubati, non elenca credenziali trapelate e non identifica privati: solo metadati di violazione, igiene DNS e menzioni pubbliche.</li>
+          <li>La password controllata non lascia il browser: viene inviato solo un prefisso anonimo di 5 caratteri dell'hash (k-anonymity).</li>
+        </ul>
+      </div>
+
+      <h4>1 · Email in violazioni note (Have I Been Pwned)</h4>
+      <label for="exposureEmail">La tua email</label>
+      <div class="inline-field">
+        <input id="exposureEmail" type="email" placeholder="nome@tuodominio.it" autocomplete="off">
+        <button id="exposureEmailBtn" class="btn-primary btn-small" type="button">CONTROLLA EMAIL</button>
+      </div>
+      <p class="muted">Via API HIBP serve una chiave con abbonamento (env HIBP_API_KEY su Render). Senza chiave ARGUS lo dichiara e ti da i pivot gratuiti: nessun risultato inventato.</p>
+      <div id="exposureEmailResult" class="defense-result"><p class="muted">Nessun controllo email ancora.</p></div>
+
+      <h4>2 · Password compromessa (k-anonymity, gratuita)</h4>
+      <label for="exposurePassword">Password da verificare (resta in questo browser)</label>
+      <div class="inline-field">
+        <input id="exposurePassword" type="password" autocomplete="off" placeholder="Non viene salvata ne trasmessa intera">
+        <button id="exposurePasswordBtn" class="btn-primary btn-small" type="button">CONTROLLA PASSWORD</button>
+      </div>
+      <p class="muted">Il browser calcola SHA-1 in locale e invia solo i primi 5 caratteri hex dell'hash; il confronto avviene qui. Il campo viene svuotato dopo il controllo; niente password in audit, export o localStorage.</p>
+      <div id="exposurePasswordResult" class="defense-result"><p class="muted">Nessun controllo password ancora.</p></div>
+
+      <h4>3 · Dominio proprio: igiene email anti-spoofing</h4>
+      <label for="exposureDomain">Il tuo dominio</label>
+      <div class="inline-field">
+        <input id="exposureDomain" type="text" placeholder="tuodominio.it" autocomplete="off">
+        <button id="exposureDomainBtn" class="btn-primary btn-small" type="button">ANALIZZA DOMINIO</button>
+      </div>
+      <p class="muted">SPF, DMARC, DKIM (selettori comuni), MX, CAA, DNSSEC da DNS pubblico, con punteggio spiegato. Con chiave HIBP e dominio verificato: aggregato caselle in violazioni note.</p>
+      <div id="exposureDomainResult" class="defense-result"><p class="muted">Nessuna analisi dominio ancora.</p></div>
+
+      <h4>4 · Watchlist menzioni pubbliche (brand / dominio / username)</h4>
+      <label for="watchTerm">Termine da monitorare</label>
+      <div class="inline-field">
+        <input id="watchTerm" type="text" placeholder="Es. il tuo brand o @username" autocomplete="off">
+        <button id="watchAdd" class="btn-primary btn-small" type="button">AGGIUNGI E CONTROLLA</button>
+      </div>
+      <label class="check"><input type="checkbox" id="watchAuto"> Controllo leggero della watchlist a ogni accesso (on-demand, nessun monitoraggio continuo server: Render Free si addormenta)</label>
+      <p class="form-error" id="exposureError" role="alert"></p>
+      <div id="watchList" class="positions-list"><p class="muted">Watchlist vuota: aggiungi brand, dominio o username tuoi.</p></div>
+      <div id="mentionsResult" class="defense-result"></div>
+    </section>
+
+    <section class="panel optout-panel" id="optoutPanel">
+      <div class="section-head"><div><p class="eyebrow">// RIMOZIONE / OPT-OUT</p><h3>Checklist data broker</h3></div></div>
+      <p class="muted">Link ufficiali da aprire e compilare <strong>a mano</strong>: ARGUS non invia richieste a tuo nome e non inserisce i tuoi dati nei form dei broker. Segna i progressi qui (solo in questo browser); le schede possono ricomparire: ricontrolla periodicamente.</p>
+      <p><strong id="optoutProgress">Progresso: 0/0</strong></p>
+      <div class="confbar" aria-hidden="true"><i id="optoutBar" style="width:0%"></i></div>
+      <div id="optoutList" class="optout-list"><p class="muted">Caricamento checklist…</p></div>
+      <label for="optoutNotes">Note rimozioni (date, conferme, scadenze ricontrollo)</label>
+      <textarea id="optoutNotes" rows="4" placeholder="Es. Spokeo confermato 24/12, ricontrollo tra 30 giorni"></textarea>
+    </section>
+  </div>
+
+
+  <div class="layout">
+    <section class="panel social-panel" id="socialPanel">
+      <div class="section-head"><div><p class="eyebrow">// SOCIAL PUBBLICO</p><h3>Profili e contenuti pubblici</h3></div>
+      <span class="status-pill" id="socialStatus"><i></i> API PUBBLICHE + PIVOT</span></div>
+      <p class="muted">Solo contenuti/profili <strong>pubblici</strong>: GitHub, Bluesky e Mastodon via API pubbliche, Reddit se l'endpoint pubblico risponde, YouTube via API con chiave opzionale. X, Instagram, Facebook, Threads, LinkedIn e TikTok sono <strong>pivot</strong> di ricerca pubblica da aprire nel tuo browser: niente scraping, niente login, niente profili privati o riconoscimento facciale. Username uguale su piattaforme diverse = segnale debole, non identita.</p>
+      <div class="webcam-controls">
+        <div><label for="socialQuery">Username, nome pubblico, brand, hashtag o parola chiave</label>
+        <input id="socialQuery" type="search" placeholder="Es. @username · #hashtag · brand" autocomplete="off"></div>
+        <div><label for="socialMode">Tipo ricerca</label>
+        <select id="socialMode">
+          <option value="username">Username (presenza pubblica)</option>
+          <option value="keyword" selected>Parola chiave / brand</option>
+          <option value="hashtag">Hashtag</option>
+          <option value="name">Nome pubblico</option>
+        </select></div>
+        <div><label for="socialFilterPlatform">Filtro piattaforma (risultati)</label>
+        <select id="socialFilterPlatform"><option value="">Tutte</option></select></div>
+        <div><label for="socialFilterConf">Confidenza minima</label>
+        <select id="socialFilterConf">
+          <option value="0">Tutte (pivot inclusi)</option>
+          <option value="50">50%+</option><option value="75">75%+</option>
+        </select></div>
+      </div>
+      <fieldset class="ai-context" id="socialPlatforms">
+        <legend>Piattaforme</legend>
+      </fieldset>
+      <div class="case-actions">
+        <button id="socialSearchBtn" class="btn-primary btn-small" type="button">CERCA NEI SOCIAL PUBBLICI</button>
+      </div>
+      <p class="form-error" id="socialError" role="alert"></p>
+      <div id="socialPresence" class="connector-strip"></div>
+      <div id="socialConnectors" class="connector-strip"></div>
+      <div id="socialResults" class="results-grid"><p class="muted">Nessuna ricerca social ancora.</p></div>
+      <div id="socialLimits"></div>
+    </section>
+
+    <section class="panel correlation-panel" id="correlationPanel">
+      <div class="section-head"><div><p class="eyebrow">// CORRELAZIONE CON EVIDENZE</p><h3>Collegamenti da verificare</h3></div></div>
+      <p class="muted">Collega schede social, caso salvato, ultima ricerca, posizioni, notizie ed esposizione tramite segnali espliciti: stesso username, dominio/link pubblico, nome pubblico, hashtag/parole chiave, prossimita temporale/geografica dichiarata, menzioni reciproche. Ogni arco mostra <strong>evidenze con link fonte, punti e spiegazione</strong>. Correlazione non e identita ne prova: conferma o scarta a mano.</p>
+      <div class="case-actions">
+        <button id="correlateBtn" class="btn-primary btn-small" type="button">CALCOLA CORRELAZIONI</button>
+        <label class="check"><input type="checkbox" id="corrShowDiscarded"> Mostra anche scartate</label>
+      </div>
+      <p class="form-error" id="corrError" role="alert"></p>
+      <div id="corrList" class="positions-list"><p class="muted">Nessuna correlazione calcolata: salva schede nel caso o cerca nei social, poi calcola.</p></div>
+    </section>
+  </div>
+
+
+  <div class="layout">
+    <section class="panel image-panel" id="imagePanel">
+      <div class="section-head"><div><p class="eyebrow">// IMMAGINI &amp; PRIVACY</p><h3>Oscura volti, pulisci metadati</h3></div>
+      <span class="status-pill" id="faceStatus"><i></i> FACE DETECTOR: VERIFICA…</span></div>
+      <div class="limits-box"><strong>SOLO LOCALE, NIENTE BIOMETRIA IDENTIFICATIVA</strong>
+        <ul>
+          <li>L'immagine <strong>non viene caricata sul server ARGUS</strong>: elaborazione con Canvas/File API in questo browser.</li>
+          <li>Rilevamento volti generico per oscuramento (FaceDetector del browser se disponibile): <strong>nessun riconoscimento facciale, nessun template biometrico, nessun confronto volto-nome</strong>.</li>
+          <li>Coordinate GPS EXIF mai inviate al server ed escluse da export salvo tua conferma esplicita.</li>
+        </ul>
+      </div>
+      <div id="imageDrop" class="image-drop" tabindex="0">
+        <p>Trascina qui un'immagine oppure</p>
+        <label class="btn-ghost file-label" for="imageFile">SCEGLI IMMAGINE LOCALE</label>
+        <input id="imageFile" type="file" accept="image/*" hidden>
+        <p class="muted">JPEG per EXIF completo; altri formati: oscuramento e hash, metadati limitati.</p>
+      </div>
+      <p class="form-error" id="imageError" role="alert"></p>
+      <div class="image-stage">
+        <canvas id="imageCanvas" width="640" height="400"></canvas>
+      </div>
+      <p class="muted" id="imageInfo">Nessuna immagine caricata. Rettangoli manuali: clic sull'immagine per aggiungerne uno, trascina per spostarlo.</p>
+      <div class="case-actions">
+        <button id="faceDetectBtn" class="btn-primary btn-small" type="button">RILEVA VOLTI (LOCALE)</button>
+        <button id="faceBlurBtn" class="btn-ghost" type="button">OSCURA TUTTI (PIXELATE)</button>
+        <button id="faceClearRects" class="btn-ghost" type="button">CANCELLA RETTANGOLI</button>
+        <button id="imageDownloadObscured" class="btn-ghost" type="button">SCARICA COPIA OSCURATA</button>
+        <button id="imageDownloadClean" class="btn-ghost" type="button">SCARICA COPIA SENZA METADATI</button>
+      </div>
+      <div id="rectList" class="positions-list"></div>
+      <h4>Metadati EXIF (parser locale)</h4>
+      <div id="exifResult" class="defense-result"><p class="muted">Carica un JPEG per leggere data, modello e GPS eventuale, senza inviare nulla.</p></div>
+      <label class="check"><input type="checkbox" id="exifIncludeGps"> Includi coordinate GPS in export/contesto (default: escluse)</label>
+      <div class="case-actions">
+        <button id="exifMapPivot" class="btn-ghost" type="button" hidden>APRI POSIZIONE GPS SU MAPPA (PIVOT ESTERNO)</button>
+      </div>
+      <h4>Hash percettivo duplicati (dHash locale)</h4>
+      <p class="muted">dHash 64 bit da miniatura 9x8: distanza di Hamming 0 = identica/near-duplicata, &le;10 = molto simile, &gt;20 = diversa. Nel caso locale salviamo solo hash, nome file e data: mai l'immagine intera.</p>
+      <div class="case-actions">
+        <button id="imageHashBtn" class="btn-primary btn-small" type="button">CALCOLA HASH E CONFRONTA</button>
+        <button id="imageHashSave" class="btn-ghost" type="button">SALVA HASH NEL CASO LOCALE</button>
+      </div>
+      <div id="imageHashResult" class="defense-result"><p class="muted">Nessun hash calcolato.</p></div>
+      <h4>OCR e ricerca inversa (pivot)</h4>
+      <p class="muted">OCR locale non attivo: Tesseract.js da CDN richiederebbe worker/WASM e allargherebbe la CSP, con rischio di appesantire l'avvio. Predisposto come pulsante disabilitato onesto, senza bloccare mai il boot. Per testo in immagine usa strumenti locali tuoi; per ricerca inversa, i pivot qui sotto aprono servizi terzi: caricare l'immagine la e una tua scelta e puo esporre dati, ARGUS non invia nulla automaticamente.</p>
+      <div class="case-actions">
+        <button class="btn-ghost" type="button" disabled title="OCR locale non attivo: vedi nota">OCR LOCALE: NON ATTIVO</button>
+      </div>
+      <div class="chips">
+        <a class="chip-link" href="https://lens.google.com/upload" target="_blank" rel="noopener noreferrer">Google Lens (pivot, upload tuo)</a>
+        <a class="chip-link" href="https://yandex.com/images/search" target="_blank" rel="noopener noreferrer">Yandex Images (pivot)</a>
+        <a class="chip-link" href="https://www.bing.com/images/searchbyimage" target="_blank" rel="noopener noreferrer">Bing Visual Search (pivot)</a>
+        <a class="chip-link" href="https://tineye.com/" target="_blank" rel="noopener noreferrer">TinEye (pivot)</a>
+      </div>
+    </section>
+  </div>
+
   <div class="layout">
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">// GRAFO ENTITA'</p><h3>Relazioni del caso</h3></div></div>
@@ -381,11 +556,12 @@
   </section>
 
   <footer class="footer">
-    <p>ARGUS · MVP di prova · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
+    <p>ARGUS · MVP di prova · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project, Have I Been Pwned/Pwned Passwords (esposizione lecita), GitHub/Bluesky/Mastodon/Reddit pubblici + pivot social · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
   </footer>
 </main>
 
 <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/image-privacy.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

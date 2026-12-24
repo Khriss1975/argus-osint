@@ -47,3 +47,13 @@ services:
         sync: false
       - key: GREYNOISE_API_KEY
         sync: false
+      # Esposizione lecita: chiave HIBP opzionale (abbonamento) per email/dominio.
+      # Senza: pivot gratuiti + password k-anonymity + igiene DNS restano attivi.
+      - key: HIBP_API_KEY
+        sync: false
+      # Social: YouTube Data API opzionale. Senza: pivot di ricerca pubblica.
+      - key: YOUTUBE_API_KEY
+        sync: false
+      # Social: token GitHub opzionale solo per alzare il rate limit API pubblica.
+      - key: GITHUB_TOKEN
+        sync: false

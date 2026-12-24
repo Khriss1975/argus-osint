@@ -20,7 +20,8 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const USER_AGENT = 'ARGUS-OSINT/0.3 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
+const VERSION = '0.4.0';
+const USER_AGENT = 'ARGUS-OSINT/0.4 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 const LOCAL_AI_BASE_URL = (process.env.LOCAL_AI_BASE_URL || '').replace(/\/+$/, '');
 const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || '';
@@ -28,6 +29,20 @@ const LOCAL_AI_API_KEY = process.env.LOCAL_AI_API_KEY || '';
 const ENABLE_DARKWEB = process.env.ENABLE_DARKWEB === 'true';
 const TOR_SOCKS_PROXY = process.env.TOR_SOCKS_PROXY || '';
 const OPENALEX_API_KEY = process.env.OPENALEX_API_KEY || '';
+const HIBP_API_KEY = process.env.HIBP_API_KEY || '';
+/* Override base URL solo per test/self-hosted: HTTPS o loopback, mai arbitrario da client. */
+function safeServiceBase(raw, fallback) {
+  const v = String(raw || '').trim().replace(/\/+$/, '');
+  if (!v) return fallback;
+  try {
+    const u = new URL(v);
+    const loop = ['127.0.0.1', 'localhost', '::1'].includes(u.hostname);
+    if (u.protocol === 'https:' || (u.protocol === 'http:' && loop)) return v;
+  } catch { /* fallback */ }
+  return fallback;
+}
+const HIBP_BASE_URL = safeServiceBase(process.env.HIBP_BASE_URL, 'https://haveibeenpwned.com/api/v3');
+const PWNED_PASSWORDS_BASE_URL = safeServiceBase(process.env.PWNED_PASSWORDS_BASE_URL, 'https://api.pwnedpasswords.com');
 
 /* ---------------- util ---------------- */
 const nowIso = () => new Date().toISOString();
@@ -797,6 +812,9 @@ function systemConfig() {
       abuseIpDbConfigured: Boolean(ABUSEIPDB_API_KEY),
       greyNoiseConfigured: Boolean(GREYNOISE_API_KEY),
     },
+    exposure: { hibpConfigured: Boolean(HIBP_API_KEY), passwordCheck: 'k-anonymity' },
+    social: { youtubeConfigured: Boolean(YOUTUBE_API_KEY), githubTokenConfigured: Boolean(GITHUB_TOKEN), apiPlatforms: ['github', 'bluesky', 'mastodon', 'reddit'], pivotPlatforms: SOCIAL_PIVOT_ONLY },
+    version: VERSION,
   };
 }
 
@@ -1320,6 +1338,910 @@ function generateIpsRules({ ips = [], action = 'block', durationHours = 24, whit
 }
 
 
+
+/* ---------------- Esposizione lecita (difensiva) ----------------
+   L'utente controlla la PROPRIA esposizione o asset gestiti con
+   autorizzazione. ARGUS non recupera dati rubati, non elenca credenziali
+   trapelate e non identifica privati: solo metadati di violazione HIBP,
+   password k-anonymity, igiene DNS del proprio dominio, menzioni pubbliche
+   e checklist di rimozione/opt-out da compilare a mano. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DOMAIN_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+function validEmail(v) { return EMAIL_RE.test(String(v || '').trim()) && String(v).length <= 254; }
+function maskEmail(email) {
+  const [local, domain] = String(email).split('@');
+  if (!domain) return '***';
+  return `${(local || '').slice(0, 2)}***@${domain}`;
+}
+function hibpPivots() {
+  return [
+    { label: 'Have I Been Pwned (controllo gratuito sul sito)', url: 'https://haveibeenpwned.com/' },
+    { label: 'Mozilla Monitor', url: 'https://monitor.mozilla.org/' },
+    { label: 'Google — Dark Web Report / Risultati su di te', url: 'https://myactivity.google.com/results-about-you' },
+    { label: 'HIBP — chiave API (abbonamento)', url: 'https://haveibeenpwned.com/API/Key' },
+  ];
+}
+function mapHibpBreaches(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 100).map((b) => ({
+    name: String(b.Name || b.name || '').slice(0, 120),
+    title: String(b.Title || b.title || b.Name || '').slice(0, 160),
+    domain: String(b.Domain || '').slice(0, 160) || null,
+    breachDate: b.BreachDate || null,
+    addedDate: b.AddedDate || null,
+    pwnCount: typeof b.PwnCount === 'number' ? b.PwnCount : null,
+    dataClasses: (Array.isArray(b.DataClasses) ? b.DataClasses : []).map((c) => String(c).slice(0, 80)).slice(0, 30),
+    description: stripHtml(String(b.Description || '')).slice(0, 600),
+    isVerified: Boolean(b.IsVerified),
+    isSensitive: Boolean(b.IsSensitive),
+    isRetired: Boolean(b.IsRetired),
+    isSpamList: Boolean(b.IsSpamList),
+  })).filter((b) => b.name || b.title);
+}
+async function hibpFetch(pathname, { timeoutMs = 15000 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${HIBP_BASE_URL}${pathname}`, {
+      signal: ctrl.signal, redirect: 'follow',
+      headers: {
+        'User-Agent': 'ARGUS-OSINT (esposizione lecita difensiva)',
+        Accept: 'application/json',
+        'hibp-api-key': HIBP_API_KEY,
+      },
+    });
+    const text = await readLimitedText(res);
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    return { status: res.status, data, retryAfter: res.headers.get('retry-after') || null };
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error(`timeout HIBP dopo ${Math.round(timeoutMs / 1000)}s`);
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+function hibpErrorDetail(status, retryAfter) {
+  if (status === 401) return 'Chiave HIBP non valida (401): controlla env HIBP_API_KEY su Render.';
+  if (status === 403) return 'HIBP rifiuta la richiesta (403): chiave senza permesso, dominio non verificato o User-Agent respinto.';
+  if (status === 429) return `Limite HIBP raggiunto (429)${retryAfter ? `: riprova tra ${retryAfter}s` : ''}.`;
+  return `HIBP ha risposto HTTP ${status}.`;
+}
+async function exposureEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  const base = {
+    kind: 'email', target: maskEmail(clean), collectedAt: nowIso(),
+    pivots: hibpPivots(),
+    limits: [
+      'Solo metadati di violazione (nome, data, tipi di dato): ARGUS non recupera ne mostra contenuti rubati o password.',
+      'Usa solo email tue o di asset che gestisci con autorizzazione.',
+      'Assenza da HIBP non prova assenza da ogni violazione: copertura limitata alle fonti HIBP.',
+    ],
+  };
+  if (!HIBP_API_KEY) {
+    return {
+      ...base, status: 'ready', configured: false, breaches: [],
+      detail: 'Chiave HIBP non configurata: il controllo email via API richiede un abbonamento HIBP. Imposta env HIBP_API_KEY su Render (Environment) oppure usa i pivot gratuiti qui sotto. Nessun risultato inventato.',
+    };
+  }
+  const cacheKey = `hibp-email:${crypto.createHash('sha256').update(clean).digest('hex')}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const { status, data, retryAfter } = await hibpFetch(
+    `/breachedaccount/${enc(clean)}?truncateResponse=false&includeUnverified=false`,
+  );
+  let out;
+  if (status === 404) {
+    out = { ...base, status: 'ok', configured: true, breaches: [], detail: 'Nessuna violazione nota in HIBP per questa email (404).' };
+  } else if (status === 200) {
+    const breaches = mapHibpBreaches(data);
+    out = {
+      ...base, status: 'ok', configured: true, breaches,
+      detail: breaches.length
+        ? `${breaches.length} violazioni note in HIBP: cambia password dove riusata e attiva 2FA.`
+        : 'HIBP non elenca violazioni per questa email.',
+    };
+  } else {
+    out = { ...base, status: 'error', configured: true, breaches: [], detail: hibpErrorDetail(status, retryAfter) };
+  }
+  cacheSet(cacheKey, out);
+  return out;
+}
+
+/* Password compromessa: k-anonymity. Il browser calcola SHA-1 e invia solo
+   il prefisso di 5 caratteri hex; qui validiamo quel prefisso e basta.
+   La password intera e l'hash completo non arrivano mai al server. */
+function validPasswordPrefix(v) { return /^[A-Fa-f0-9]{5}$/.test(String(v || '')); }
+function parsePasswordRange(text) {
+  return String(text || '').split(/\r?\n/).map((line) => {
+    const [suffix, count] = line.trim().split(':');
+    return { suffix: String(suffix || '').toUpperCase(), count: Number(count) || 0 };
+  }).filter((e) => /^[A-F0-9]{35}$/.test(e.suffix) && e.count > 0);
+}
+async function passwordRange(prefix) {
+  const clean = String(prefix || '').toUpperCase();
+  if (!validPasswordPrefix(clean)) throw new Error('Prefisso non valido: servono esattamente 5 caratteri esadecimali.');
+  const cacheKey = `pwned-range:${clean}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(`${PWNED_PASSWORDS_BASE_URL}/range/${clean}`, {
+      signal: ctrl.signal, redirect: 'follow',
+      headers: { 'User-Agent': 'ARGUS-OSINT (k-anonymity)', 'Add-Padding': 'true' },
+    });
+    if (!res.ok) throw new Error(`Pwned Passwords ha risposto HTTP ${res.status}.`);
+    const entries = parsePasswordRange(await readLimitedText(res));
+    const out = {
+      status: 'ok', collectedAt: nowIso(), entries,
+      detail: 'Confronto suffisso nel browser: la password non ha lasciato il dispositivo.',
+    };
+    cacheSet(cacheKey, out);
+    return out;
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error('timeout Pwned Passwords dopo 15s');
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
+/* Igiene email del proprio dominio: SPF/DMARC/DKIM/MX/CAA/DNSSEC da DNS
+   pubblico. Difesa anti-spoofing (caso tipo Colmad): senza DMARC forte
+   chiunque puo falsificare il mittente. */
+const DKIM_SELECTORS = ['default', 'google', 'selector1', 'selector2', 'k1', 'mail', 'dkim', 's1', 's2', 'smtp'];
+function parseSpf(records) {
+  const rec = (records || []).find((r) => /^v=spf1\b/i.test(r)) || null;
+  if (!rec) return { present: false, record: null, policy: null };
+  const policy = /(^|\s)-all(\s|$)/.test(rec) ? 'hardfail (-all)'
+    : /(^|\s)~all(\s|$)/.test(rec) ? 'softfail (~all)'
+      : /(^|\s)\?all(\s|$)/.test(rec) ? 'neutrale (?all)'
+        : /(^|\s)\+all(\s|$)/.test(rec) ? 'permissivo (+all) — pericoloso' : 'nessun meccanismo all';
+  return { present: true, record: rec, policy };
+}
+function parseDmarc(records) {
+  const rec = (records || []).find((r) => /^v=DMARC1\b/i.test(r)) || null;
+  if (!rec) return { present: false, record: null, policy: null, pct: null, rua: false };
+  const tag = (name) => {
+    const m = rec.match(new RegExp(`(?:^|;)\\s*${name}\\s*=\\s*([^;]+)`, 'i'));
+    return m ? m[1].trim() : null;
+  };
+  return {
+    present: true, record: rec,
+    policy: (tag('p') || 'none').toLowerCase(),
+    pct: tag('pct') ? Number(tag('pct')) : 100,
+    rua: Boolean(tag('rua')),
+  };
+}
+function emailHygieneScore({ spf, dmarc, mx = [], dkimSelectors = [], caa = [], dnssec = null } = {}) {
+  const factors = [];
+  let score = 0;
+  const add = (points, label) => { score += points; factors.push({ points, label }); };
+  if (spf && spf.present) {
+    if (/hardfail/.test(spf.policy)) add(25, `SPF presente con -all (+25): ${spf.record}`);
+    else if (/softfail/.test(spf.policy)) add(18, `SPF presente con ~all (+18): valuta -all quando sei sicuro dei mittenti.`);
+    else if (/permissivo/.test(spf.policy)) add(2, 'SPF con +all (+2): praticamente nessun controllo, correggi subito.');
+    else add(10, `SPF presente ma debole (${spf.policy}) (+10).`);
+  } else factors.push({ points: 0, label: 'SPF assente (0): pubblica un record v=spf1 con i mittenti autorizzati e -all.' });
+  if (dmarc && dmarc.present) {
+    const basePts = dmarc.policy === 'reject' ? 35 : dmarc.policy === 'quarantine' ? 28 : 12;
+    const pctFactor = dmarc.pct === null || dmarc.pct >= 100 ? 1 : Math.max(0.3, dmarc.pct / 100);
+    add(Math.round(basePts * pctFactor),
+      `DMARC p=${dmarc.policy}${dmarc.pct < 100 ? ` pct=${dmarc.pct}` : ''} (+${Math.round(basePts * pctFactor)})${dmarc.policy === 'none' ? ': solo monitoraggio, passa a quarantine/reject' : ''}.`);
+    if (dmarc.rua) add(5, 'DMARC con rua (+5): ricevi i report aggregati.');
+    else factors.push({ points: 0, label: 'DMARC senza rua (0): aggiungi rua=mailto: per vedere chi falsifica il dominio.' });
+  } else factors.push({ points: 0, label: 'DMARC assente (0): senza DMARC lo spoofing del mittente e molto piu facile. Pubblica _dmarc con p=none, poi quarantine, poi reject.' });
+  if (mx.length) add(10, `MX presenti (${mx.length}) (+10).`);
+  else factors.push({ points: 0, label: 'Nessun MX (0): se il dominio non riceve posta, valuta SPF -all e DMARC reject per bloccare falsificazioni.' });
+  if (dkimSelectors.length) add(15, `DKIM trovato su selettori comuni: ${dkimSelectors.join(', ')} (+15).`);
+  else factors.push({ points: 0, label: 'DKIM non trovato sui selettori comuni (0): potrebbe usare un selettore personalizzato; verifica nel pannello del provider mail.' });
+  if (caa.length) add(5, `CAA presente (+5): limita chi puo emettere certificati.`);
+  else factors.push({ points: 0, label: 'CAA assente (0): valuta un record CAA con le CA autorizzate.' });
+  if (dnssec === true) add(5, 'DNSSEC attivo secondo resolver DoH (+5).');
+  else if (dnssec === false) factors.push({ points: 0, label: 'DNSSEC non rilevato (0): valuta l attivazione presso registrar/DNS.' });
+  else factors.push({ points: 0, label: 'DNSSEC non determinabile da qui (0): verifica presso registrar.' });
+  score = Math.min(100, score);
+  const level = score >= 80 ? 'buona' : score >= 55 ? 'discreta' : score >= 30 ? 'debole' : 'critica';
+  return { score, level, factors };
+}
+async function txtRecords(name) {
+  try {
+    const rows = await dns.resolveTxt(name);
+    return rows.map((r) => r.join(''));
+  } catch { return []; }
+}
+async function dnssecCheck(domain) {
+  try {
+    const data = await cachedJson(`https://dns.google/resolve?name=${enc(domain)}&type=DS`, { timeoutMs: 10000 });
+    if (Array.isArray(data.Answer) && data.Answer.length) return true;
+    const key = await cachedJson(`https://dns.google/resolve?name=${enc(domain)}&type=DNSKEY`, { timeoutMs: 10000 });
+    if (Array.isArray(key.Answer) && key.Answer.length) return true;
+    return data.Status === 0 ? false : null;
+  } catch { return null; }
+}
+async function domainHygiene(domain) {
+  const [txt, dmarcTxt, mx, caa, dnssec, dkimFound] = await Promise.all([
+    txtRecords(domain),
+    txtRecords(`_dmarc.${domain}`),
+    dns.resolveMx(domain).catch(() => []),
+    dns.resolveCaa(domain).catch(() => []),
+    dnssecCheck(domain),
+    (async () => {
+      const found = [];
+      await Promise.all(DKIM_SELECTORS.map(async (sel) => {
+        const rows = await txtRecords(`${sel}._domainkey.${domain}`);
+        if (rows.some((r) => /v=DKIM1|p=[A-Za-z0-9+/=]{20,}/.test(r))) found.push(sel);
+      }));
+      return found.sort();
+    })(),
+  ]);
+  const spf = parseSpf(txt);
+  const dmarc = parseDmarc(dmarcTxt);
+  const mxList = mx.map((m) => `${m.priority} ${m.exchange}`);
+  const caaList = caa.map((c) => JSON.stringify(c));
+  const hygiene = emailHygieneScore({ spf, dmarc, mx: mxList, dkimSelectors: dkimFound, caa: caaList, dnssec });
+  return { spf, dmarc, mx: mxList, dkimSelectors: dkimFound, caa: caaList, dnssec, hygiene };
+}
+async function exposureDomain(domain) {
+  const clean = extractDomain(domain);
+  const base = {
+    kind: 'domain', target: clean, collectedAt: nowIso(), pivots: hibpPivots(),
+    limits: [
+      'Igiene DNS da record pubblici: non prova chi invia davvero la posta ne legge le caselle.',
+      'La ricerca HIBP per dominio richiede dominio verificato sul tuo account HIBP e chiave API.',
+      'ARGUS mostra solo aggregati HIBP del dominio, mai contenuti rubati.',
+    ],
+  };
+  const cacheKey = `exposure-domain:${clean}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const hygieneData = await domainHygiene(clean);
+  let hibp;
+  if (!HIBP_API_KEY) {
+    hibp = {
+      status: 'ready', configured: false,
+      detail: 'Chiave HIBP non configurata: verifica la proprieta del dominio su HIBP (dashboard Domain Search, verifica DNS/email) e imposta env HIBP_API_KEY su Render per l elenco aggregato delle caselle in violazioni note.',
+      aliasCount: null, breaches: [],
+    };
+  } else {
+    try {
+      const { status, data, retryAfter } = await hibpFetch(`/breacheddomain/${enc(clean)}`);
+      if (status === 200 && data && typeof data === 'object') {
+        const aliases = Object.keys(data);
+        const breachCounts = {};
+        for (const list of Object.values(data)) {
+          for (const name of (Array.isArray(list) ? list : [])) {
+            breachCounts[name] = (breachCounts[name] || 0) + 1;
+          }
+        }
+        hibp = {
+          status: 'ok', configured: true, aliasCount: aliases.length,
+          breaches: Object.entries(breachCounts)
+            .map(([name, count]) => ({ name, aliases: count }))
+            .sort((a, b) => b.aliases - a.aliases).slice(0, 50),
+          detail: `${aliases.length} caselle del dominio in violazioni note HIBP (aggregato; dettaglio nella dashboard HIBP del dominio verificato).`,
+        };
+      } else if (status === 404) {
+        hibp = { status: 'ok', configured: true, aliasCount: 0, breaches: [], detail: 'Nessuna casella del dominio in violazioni note HIBP (404).' };
+      } else {
+        hibp = { status: 'error', configured: true, aliasCount: null, breaches: [], detail: hibpErrorDetail(status, retryAfter) };
+      }
+    } catch (err) {
+      hibp = { status: 'error', configured: true, aliasCount: null, breaches: [], detail: String(err.message || err) };
+    }
+  }
+  const out = { ...base, status: 'ok', ...hygieneData, hibp };
+  cacheSet(cacheKey, out);
+  return out;
+}
+
+/* Menzioni pubbliche brand/dominio/username: GDELT/RSS esistenti.
+   Controllo on-demand con watchlist locale nel browser: nessun
+   monitoraggio continuo lato server (Render Free si addormenta). */
+async function exposureMentions(term) {
+  const clean = String(term || '').trim().slice(0, 120);
+  const cacheKey = `mentions:${crypto.createHash('sha256').update(clean.toLowerCase()).digest('hex')}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  let items = [];
+  let source = 'GDELT';
+  let detail = '';
+  try {
+    items = await gdeltNews(`"${clean.replace(/"/g, '')}"`, 12);
+    if (!items.length) throw new Error('nessun articolo GDELT');
+  } catch (err) {
+    items = await rssNews(clean, 12).catch(() => []);
+    source = 'RSS ANSA/BBC (fallback)';
+    detail = `GDELT non disponibile (${String(err.message || err)}): fallback RSS.`;
+  }
+  const out = {
+    kind: 'mentions', term: clean, collectedAt: nowIso(), source, detail,
+    items: items.map((r) => ({
+      id: r.id, title: r.title, source: r.source, sourceUrl: r.sourceUrl,
+      publishedAt: r.publishedAt, confidence: r.confidence,
+      confidenceReason: r.confidenceReason, description: r.description,
+    })),
+    limits: [
+      'Menzioni da notizie indicizzate (7 giorni GDELT / feed RSS): assenza non prova assenza sul web.',
+      'Omonimi possibili: verifica ogni menzione alla fonte prima di attribuirla al tuo brand.',
+      'Watchlist locale e controllo on-demand: nessun monitoraggio continuo lato server.',
+    ],
+  };
+  cacheSet(cacheKey, out);
+  return out;
+}
+
+/* Checklist rimozione/opt-out: link ufficiali da aprire e compilare a mano.
+   verified=true: pagina confermata via web il 24/12/2026; false: percorso
+   noto ma da riverificare sul sito del gestore prima di inviare dati. */
+const OPT_OUT_CATALOG = [
+  { id: 'google-results-about-you', name: 'Google — Risultati su di te', url: 'https://myactivity.google.com/results-about-you', verified: true, note: 'Trova e chiedi rimozione da Search di telefono, indirizzo, email personali. La pagina sorgente resta: rimuovi anche alla fonte.' },
+  { id: 'google-removal-support', name: 'Google — rimozione dati personali (guida ufficiale)', url: 'https://support.google.com/websearch/answer/12719076', verified: true, note: 'Guida ufficiale Google ai percorsi di rimozione dai risultati.' },
+  { id: 'hibp', name: 'Have I Been Pwned — notifiche violazioni', url: 'https://haveibeenpwned.com/', verified: true, note: 'Controllo gratuito e avvisi email sulle nuove violazioni note.' },
+  { id: 'mozilla-monitor', name: 'Mozilla Monitor', url: 'https://monitor.mozilla.org/', verified: true, note: 'Monitoraggio violazioni per le tue email (account Mozilla).' },
+  { id: 'spokeo', name: 'Spokeo — opt-out', url: 'https://www.spokeo.com/optout', verified: true, note: 'People-search USA: incolla URL della scheda e conferma via email. Ogni scheda richiede la sua richiesta.' },
+  { id: 'beenverified', name: 'BeenVerified — opt-out', url: 'https://www.beenverified.com/app/optout/search', verified: true, note: 'Cerca la tua scheda, selezionala e conferma via email. Gratuito, senza account.' },
+  { id: 'whitepages', name: 'Whitepages — suppression request', url: 'https://www.whitepages.com/suppression-requests', verified: true, note: 'Incolla URL della scheda; verifica telefonica con codice. Gratuito.' },
+  { id: 'bing-removal', name: 'Bing — rimozione contenuti', url: 'https://www.bing.com/webmasters/tools/contentremoval', verified: false, note: 'Percorso noto ma da riverificare su Bing prima di inviare dati.' },
+  { id: 'acxiom', name: 'Acxiom — opt-out marketing', url: 'https://www.acxiom.com/optout/', verified: false, note: 'Broker marketing: percorso noto, riverifica sul sito ufficiale.' },
+  { id: 'lexisnexis', name: 'LexisNexis — opt-out', url: 'https://optout.lexisnexis.com/', verified: false, note: 'Broker dati/rischio: percorso noto, riverifica sul sito ufficiale; possono chiedere documenti.' },
+  { id: 'truecaller', name: 'Truecaller — unlisting numero', url: 'https://www.truecaller.com/unlisting', verified: false, note: 'Rimozione numero dall elenco Truecaller: percorso noto, riverifica sul sito ufficiale.' },
+];
+
+
+
+/* ---------------- Social pubblico + correlazione con evidenze ----------------
+   Solo contenuti/profili pubblici via API ufficiali/pubbliche o pivot di
+   ricerca da aprire nel browser dell'utente. Niente profili privati,
+   aggiramento login/paywall/CAPTCHA, scraping, riconoscimento facciale,
+   doxxing o contatti privati. Username uguale = segnale debole, mai
+   identita dedotta. Correlazione != identita ne prova. */
+const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY || '';
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
+const GITHUB_API_BASE_URL = safeServiceBase(process.env.GITHUB_API_BASE_URL, 'https://api.github.com');
+const BLUESKY_API_BASE_URL = safeServiceBase(process.env.BLUESKY_API_BASE_URL, 'https://public.api.bsky.app');
+const MASTODON_API_BASE_URL = safeServiceBase(process.env.MASTODON_API_BASE_URL, 'https://mastodon.social');
+const YOUTUBE_API_BASE_URL = safeServiceBase(process.env.YOUTUBE_API_BASE_URL, 'https://www.googleapis.com/youtube/v3');
+const REDDIT_BASE_URL = safeServiceBase(process.env.REDDIT_BASE_URL, 'https://www.reddit.com');
+
+const SOCIAL_PLATFORMS = [
+  'github', 'bluesky', 'mastodon', 'youtube', 'reddit',
+  'x', 'instagram', 'facebook', 'threads', 'linkedin', 'tiktok',
+];
+const SOCIAL_PIVOT_ONLY = ['x', 'instagram', 'facebook', 'threads', 'linkedin', 'tiktok'];
+
+async function fetchPublicJson(url, { headers = {}, timeoutMs = 12000 } = {}) {
+  const cacheKey = `social:${url}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal, redirect: 'follow',
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...headers },
+    });
+    const text = await readLimitedText(res);
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    const out = { status: res.status, data };
+    if (res.ok) cacheSet(cacheKey, out);
+    return out;
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error(`timeout dopo ${Math.round(timeoutMs / 1000)}s`);
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+function socialResult({ platform, presence, ...rest }) {
+  return result({
+    ...rest,
+    meta: {
+      ...(rest.meta || {}),
+      social: { platform, presence: presence || 'trovato-pubblico' },
+    },
+  });
+}
+function cleanUsername(q) {
+  return String(q || '').trim().replace(/^@/, '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 60);
+}
+function extractHashtags(text) {
+  return [...new Set((String(text || '').match(/#[\p{L}\p{N}_]+/gu) || [])
+    .map((h) => h.toLowerCase()))].slice(0, 20);
+}
+function extractDomains(text) {
+  const found = String(text || '').match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi) || [];
+  return [...new Set(found.map((d) => extractDomain(d)).filter((d) => DOMAIN_RE.test(d)))].slice(0, 10);
+}
+
+function mapGitHubUsers(data) {
+  const items = Array.isArray(data && data.items) ? data.items : (data && data.login ? [data] : []);
+  return items.slice(0, 10).map((u) => socialResult({
+    platform: 'github',
+    title: `GitHub: ${u.login}${u.name ? ` (${u.name})` : ''}`,
+    kind: 'fact', source: 'GitHub API pubblica',
+    sourceUrl: u.html_url || `https://github.com/${u.login}`,
+    confidence: 88,
+    confidenceReason: 'Profilo pubblico da API ufficiale GitHub senza autenticazione. Non prova che sia la stessa persona di altri profili con lo stesso username.',
+    description: [u.type, u.bio ? stripHtml(u.bio).slice(0, 240) : '',
+      typeof u.followers === 'number' ? `follower ${u.followers}` : '',
+      typeof u.public_repos === 'number' ? `repo pubbliche ${u.public_repos}` : '',
+      u.blog || '', u.location || ''].filter(Boolean).join(' · '),
+    publishedAt: u.created_at || null,
+    meta: {
+      username: u.login, name: u.name || null,
+      domains: extractDomains(`${u.blog || ''} ${u.bio || ''}`),
+      hashtags: extractHashtags(u.bio || ''),
+    },
+  }));
+}
+function mapGitHubRepos(data) {
+  const items = Array.isArray(data && data.items) ? data.items : [];
+  return items.slice(0, 10).map((r) => socialResult({
+    platform: 'github',
+    title: `GitHub repo: ${r.full_name}`,
+    kind: 'fact', source: 'GitHub API pubblica',
+    sourceUrl: r.html_url,
+    confidence: 88,
+    confidenceReason: 'Repository pubblico da API ufficiale GitHub.',
+    description: [r.description ? stripHtml(r.description).slice(0, 240) : '',
+      r.language || '', typeof r.stargazers_count === 'number' ? `stelle ${r.stargazers_count}` : '',
+      (r.topics || []).map((t) => `#${t}`).join(' ')].filter(Boolean).join(' · '),
+    publishedAt: r.updated_at || null,
+    meta: {
+      username: r.owner && r.owner.login, name: r.full_name,
+      domains: extractDomains(`${r.homepage || ''} ${r.description || ''}`),
+      hashtags: [...(r.topics || []).map((t) => `#${String(t).toLowerCase()}`),
+        ...extractHashtags(r.description || '')],
+    },
+  }));
+}
+function mapBlueskyActors(data) {
+  const items = Array.isArray(data && data.actors) ? data.actors : (data && data.handle ? [data] : []);
+  return items.slice(0, 10).map((a) => socialResult({
+    platform: 'bluesky',
+    title: `Bluesky: @${a.handle}${a.displayName ? ` (${a.displayName})` : ''}`,
+    kind: 'fact', source: 'Bluesky / AT Protocol API pubblica',
+    sourceUrl: `https://bsky.app/profile/${enc(a.handle)}`,
+    confidence: 85,
+    confidenceReason: 'Profilo pubblico da API AT Protocol senza autenticazione. Username uguale altrove resta segnale debole.',
+    description: [a.description ? stripHtml(a.description).slice(0, 240) : '',
+      typeof a.followersCount === 'number' ? `follower ${a.followersCount}` : ''].filter(Boolean).join(' · '),
+    publishedAt: a.createdAt || null,
+    meta: {
+      username: a.handle, name: a.displayName || null,
+      domains: extractDomains(a.description || ''),
+      hashtags: extractHashtags(a.description || ''),
+    },
+  }));
+}
+function mapBlueskyPosts(data) {
+  const items = Array.isArray(data && data.posts) ? data.posts : [];
+  return items.slice(0, 10).map((p) => {
+    const author = p.author || {};
+    const record = p.record || {};
+    const rkey = String(p.uri || '').split('/').pop();
+    return socialResult({
+      platform: 'bluesky',
+      title: `Bluesky post di @${author.handle || '?'}: ${stripHtml(record.text || '').slice(0, 90)}`,
+      kind: 'fact', source: 'Bluesky / AT Protocol API pubblica',
+      sourceUrl: author.handle && rkey ? `https://bsky.app/profile/${enc(author.handle)}/post/${enc(rkey)}` : null,
+      confidence: 82,
+      confidenceReason: 'Post pubblico da API AT Protocol; il contenuto va letto alla fonte.',
+      description: stripHtml(record.text || '').slice(0, 300),
+      publishedAt: record.createdAt || p.indexedAt || null,
+      meta: {
+        username: author.handle || null, name: author.displayName || null,
+        domains: extractDomains(record.text || ''),
+        hashtags: extractHashtags(record.text || ''),
+        mentions: extractMentions(record.text || ''),
+      },
+    });
+  });
+}
+function extractMentions(text) {
+  return [...new Set((String(text || '').match(/@([A-Za-z0-9_.-]{2,})/g) || [])
+    .map((m) => m.slice(1).toLowerCase()))].slice(0, 20);
+}
+function mapMastodonAccounts(data) {
+  const items = Array.isArray(data) ? data : (Array.isArray(data && data.accounts) ? data.accounts : []);
+  return items.slice(0, 10).map((a) => socialResult({
+    platform: 'mastodon',
+    title: `Mastodon: @${a.acct}${a.display_name ? ` (${stripHtml(a.display_name)})` : ''}`,
+    kind: 'fact', source: 'Mastodon API pubblica (istanza mastodon.social)',
+    sourceUrl: a.url || null,
+    confidence: 82,
+    confidenceReason: 'Profilo pubblico da API Mastodon; copertura limitata a questa istanza e alla federazione visibile.',
+    description: [a.note ? stripHtml(a.note).slice(0, 240) : '',
+      typeof a.followers_count === 'number' ? `follower ${a.followers_count}` : ''].filter(Boolean).join(' · '),
+    publishedAt: a.created_at || null,
+    meta: {
+      username: a.username || a.acct, name: a.display_name ? stripHtml(a.display_name) : null,
+      domains: extractDomains(stripHtml(a.note || '')),
+      hashtags: extractHashtags(stripHtml(a.note || '')),
+    },
+  }));
+}
+function mapMastodonStatuses(data) {
+  const items = Array.isArray(data && data.statuses) ? data.statuses : [];
+  return items.slice(0, 10).map((st) => {
+    const account = st.account || {};
+    const text = stripHtml(st.content || '');
+    return socialResult({
+      platform: 'mastodon',
+      title: `Mastodon post di @${account.acct || '?'}: ${text.slice(0, 90)}`,
+      kind: 'fact', source: 'Mastodon API pubblica (istanza mastodon.social)',
+      sourceUrl: st.url || null,
+      confidence: 80,
+      confidenceReason: 'Post pubblico da API Mastodon; contenuto da leggere alla fonte.',
+      description: text.slice(0, 300),
+      publishedAt: st.created_at || null,
+      meta: {
+        username: account.username || null,
+        name: account.display_name ? stripHtml(account.display_name) : null,
+        domains: extractDomains(text),
+        hashtags: [...(st.tags || []).map((t) => `#${String(t.name || '').toLowerCase()}`),
+          ...extractHashtags(text)],
+        mentions: (st.mentions || []).map((m) => String(m.username || '').toLowerCase()).filter(Boolean),
+      },
+    });
+  });
+}
+function mapYouTubeItems(data) {
+  const items = Array.isArray(data && data.items) ? data.items : [];
+  return items.slice(0, 10).map((it) => {
+    const sn = it.snippet || {};
+    const id = it.id || {};
+    const isChannel = id.kind === 'youtube#channel' || Boolean(id.channelId && !id.videoId);
+    const url = id.videoId ? `https://www.youtube.com/watch?v=${enc(id.videoId)}`
+      : id.channelId ? `https://www.youtube.com/channel/${enc(id.channelId)}` : null;
+    return socialResult({
+      platform: 'youtube',
+      title: `YouTube ${isChannel ? 'canale' : 'video'}: ${sn.title || '(senza titolo)'}`,
+      kind: 'fact', source: 'YouTube Data API v3 (chiave amministratore)',
+      sourceUrl: url,
+      confidence: 85,
+      confidenceReason: 'Risultato pubblico da API ufficiale YouTube.',
+      description: [sn.channelTitle || '', sn.description ? stripHtml(sn.description).slice(0, 220) : '']
+        .filter(Boolean).join(' · '),
+      publishedAt: sn.publishedAt || null,
+      meta: {
+        username: null, name: sn.channelTitle || null,
+        domains: extractDomains(sn.description || ''),
+        hashtags: extractHashtags(`${sn.title || ''} ${sn.description || ''}`),
+      },
+    });
+  });
+}
+function mapRedditItems(data) {
+  const children = data && data.data && Array.isArray(data.data.children) ? data.data.children : [];
+  return children.slice(0, 10).map((c) => {
+    const d = c.data || {};
+    return socialResult({
+      platform: 'reddit',
+      title: `Reddit r/${d.subreddit || '?'}: ${d.title || '(senza titolo)'}`,
+      kind: 'fact', source: 'Reddit endpoint pubblico JSON',
+      sourceUrl: d.permalink ? `https://www.reddit.com${d.permalink}` : (d.url || null),
+      confidence: 75,
+      confidenceReason: 'Post pubblico Reddit; verifica contesto e moderazione alla fonte.',
+      description: [d.author ? `autore u/${d.author}` : '',
+        typeof d.score === 'number' ? `score ${d.score}` : '',
+        d.selftext ? stripHtml(d.selftext).slice(0, 200) : ''].filter(Boolean).join(' · '),
+      publishedAt: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
+      meta: {
+        username: d.author || null, name: null,
+        domains: extractDomains(`${d.url || ''} ${d.selftext || ''}`),
+        hashtags: extractHashtags(`${d.title || ''} ${d.selftext || ''}`),
+      },
+    });
+  });
+}
+
+function socialPivotUrl(platform, query, mode) {
+  const q = String(query || '').trim();
+  const user = cleanUsername(q);
+  const tag = q.replace(/^#/, '');
+  switch (platform) {
+    case 'x': return mode === 'username' && user ? `https://x.com/${enc(user)}` : `https://x.com/search?q=${enc(q)}&src=typed_query`;
+    case 'instagram': return mode === 'username' && user ? `https://www.instagram.com/${enc(user)}/` : `https://www.instagram.com/explore/search/keyword/?q=${enc(q)}`;
+    case 'facebook': return `https://www.facebook.com/search/top?q=${enc(q)}`;
+    case 'threads': return mode === 'username' && user ? `https://www.threads.net/@${enc(user)}` : `https://www.threads.net/search?q=${enc(q)}`;
+    case 'linkedin': return `https://www.linkedin.com/search/results/all/?keywords=${enc(q)}`;
+    case 'tiktok': return mode === 'username' && user ? `https://www.tiktok.com/@${enc(user)}` : `https://www.tiktok.com/search?q=${enc(q)}`;
+    case 'youtube': return `https://www.youtube.com/results?search_query=${enc(q)}`;
+    case 'reddit': return mode === 'username' && user ? `https://www.reddit.com/user/${enc(user)}/` : `https://www.reddit.com/search/?q=${enc(q)}`;
+    case 'github': return mode === 'username' && user ? `https://github.com/${enc(user)}` : `https://github.com/search?q=${enc(q)}&type=users`;
+    case 'bluesky': return mode === 'username' && user ? `https://bsky.app/profile/${enc(user)}` : `https://bsky.app/search?q=${enc(q)}`;
+    case 'mastodon': return `https://mastodon.social/search?q=${enc(mode === 'hashtag' ? `#${tag}` : q)}`;
+    default: return null;
+  }
+}
+function socialPivots(query, mode, platforms) {
+  return (platforms || []).map((platform) => {
+    const url = socialPivotUrl(platform, query, mode);
+    if (!url) return null;
+    return socialResult({
+      platform, presence: 'non-verificabile',
+      title: `${platform} — ricerca pubblica (pivot)`,
+      kind: 'pivot', source: `Pivot ${platform} (da aprire nel tuo browser)`,
+      sourceUrl: url, confidence: 0,
+      confidenceReason: 'Pivot: ARGUS non fa scraping ne login su questa piattaforma. Apri il link e verifica tu contenuti pubblici; presenza username non verificabile da qui.',
+      description: `Ricerca pubblica ${platform} per: ${query}`,
+      meta: { username: mode === 'username' ? cleanUsername(query) : null },
+    });
+  }).filter(Boolean);
+}
+
+async function socialSearch({ query, mode = 'keyword', platforms = SOCIAL_PLATFORMS } = {}) {
+  const q = String(query || '').trim().slice(0, 160);
+  const cleanMode = ['username', 'keyword', 'hashtag', 'name'].includes(mode) ? mode : 'keyword';
+  const wanted = (Array.isArray(platforms) && platforms.length ? platforms : SOCIAL_PLATFORMS)
+    .filter((p) => SOCIAL_PLATFORMS.includes(p));
+  const user = cleanUsername(q);
+  const results = [];
+  const connectors = [];
+  const presence = {};
+  const note = (platform, status, detail) => connectors.push({ name: platform, status, detail });
+  const apiFail = (platform, detail) => {
+    note(platform, 'error', detail);
+    presence[platform] = 'non-verificabile';
+    results.push(...socialPivots(q, cleanMode, [platform]));
+  };
+
+  if (wanted.includes('github')) {
+    try {
+      const headers = { Accept: 'application/vnd.github+json', ...(GITHUB_TOKEN ? { Authorization: `Bearer ${GITHUB_TOKEN}` } : {}) };
+      let cards = [];
+      if (cleanMode === 'username' && user) {
+        const r = await fetchPublicJson(`${GITHUB_API_BASE_URL}/users/${enc(user)}`, { headers });
+        if (r.status === 200) cards = mapGitHubUsers(r.data);
+        else if (r.status === 404) presence.github = 'non-trovato';
+        else throw new Error(`GitHub HTTP ${r.status}${r.status === 403 ? ' (rate limit pubblico)' : ''}`);
+      } else {
+        const users = await fetchPublicJson(
+          `${GITHUB_API_BASE_URL}/search/users?q=${enc(q)}&per_page=6`, { headers });
+        if (users.status !== 200) throw new Error(`GitHub HTTP ${users.status}${users.status === 403 ? ' (rate limit pubblico)' : ''}`);
+        cards = mapGitHubUsers(users.data);
+        if (cleanMode === 'keyword' || cleanMode === 'hashtag') {
+          const repos = await fetchPublicJson(
+            `${GITHUB_API_BASE_URL}/search/repositories?q=${enc(q)}&per_page=6&sort=updated`, { headers });
+          if (repos.status === 200) cards.push(...mapGitHubRepos(repos.data));
+        }
+      }
+      results.push(...cards);
+      if (!presence.github) presence.github = cards.length ? 'trovato-pubblico' : 'non-trovato';
+      note('github', 'ok', `API pubblica: ${cards.length} risultati`);
+    } catch (err) { apiFail('github', String(err.message || err)); }
+  }
+
+  if (wanted.includes('bluesky')) {
+    try {
+      let cards = [];
+      if (cleanMode === 'username' && user) {
+        const actor = user.includes('.') ? user : `${user}.bsky.social`;
+        const r = await fetchPublicJson(
+          `${BLUESKY_API_BASE_URL}/xrpc/app.bsky.actor.getProfile?actor=${enc(actor)}`);
+        if (r.status === 200) cards = mapBlueskyActors(r.data);
+        else if (r.status === 400 || r.status === 404) presence.bluesky = 'non-trovato';
+        else throw new Error(`Bluesky HTTP ${r.status}`);
+      } else if (cleanMode === 'keyword' || cleanMode === 'hashtag') {
+        const r = await fetchPublicJson(
+          `${BLUESKY_API_BASE_URL}/xrpc/app.bsky.feed.searchPosts?q=${enc(q)}&limit=10&sort=latest`);
+        if (r.status !== 200) throw new Error(`Bluesky HTTP ${r.status}`);
+        cards = mapBlueskyPosts(r.data);
+      } else {
+        const r = await fetchPublicJson(
+          `${BLUESKY_API_BASE_URL}/xrpc/app.bsky.actor.searchActors?q=${enc(q)}&limit=10`);
+        if (r.status !== 200) throw new Error(`Bluesky HTTP ${r.status}`);
+        cards = mapBlueskyActors(r.data);
+      }
+      results.push(...cards);
+      if (!presence.bluesky) presence.bluesky = cards.length ? 'trovato-pubblico' : 'non-trovato';
+      note('bluesky', 'ok', `API pubblica AT Protocol: ${cards.length} risultati`);
+    } catch (err) { apiFail('bluesky', String(err.message || err)); }
+  }
+
+  if (wanted.includes('mastodon')) {
+    try {
+      const type = cleanMode === 'username' || cleanMode === 'name' ? 'accounts'
+        : cleanMode === 'hashtag' ? 'hashtags' : 'statuses';
+      const r = await fetchPublicJson(
+        `${MASTODON_API_BASE_URL}/api/v2/search?q=${enc(q)}&type=${type}&limit=10&resolve=false`);
+      if (r.status === 401 || r.status === 403) {
+        throw new Error(`Mastodon HTTP ${r.status}: ricerca pubblica limitata su questa istanza`);
+      }
+      if (r.status !== 200) throw new Error(`Mastodon HTTP ${r.status}`);
+      let cards = type === 'accounts' ? mapMastodonAccounts(r.data) : mapMastodonStatuses(r.data);
+      if (type === 'hashtags' && Array.isArray(r.data && r.data.hashtags)) {
+        cards = r.data.hashtags.slice(0, 10).map((h) => socialResult({
+          platform: 'mastodon',
+          title: `Mastodon hashtag: #${h.name}`,
+          kind: 'fact', source: 'Mastodon API pubblica (istanza mastodon.social)',
+          sourceUrl: h.url || `https://mastodon.social/tags/${enc(h.name)}`,
+          confidence: 80,
+          confidenceReason: 'Hashtag pubblico da API Mastodon su questa istanza.',
+          description: '',
+          meta: { hashtags: [`#${String(h.name).toLowerCase()}`] },
+        }));
+      }
+      results.push(...cards);
+      presence.mastodon = cards.length ? 'trovato-pubblico' : 'non-trovato';
+      note('mastodon', 'ok', `API pubblica istanza: ${cards.length} risultati`);
+    } catch (err) { apiFail('mastodon', String(err.message || err)); }
+  }
+
+  if (wanted.includes('youtube')) {
+    if (!YOUTUBE_API_KEY) {
+      presence.youtube = 'non-verificabile';
+      note('youtube', 'ready', 'Chiave YouTube non configurata (env YOUTUBE_API_KEY): pivot di ricerca pubblica.');
+      results.push(...socialPivots(q, cleanMode, ['youtube']));
+    } else {
+      try {
+        const r = await fetchPublicJson(
+          `${YOUTUBE_API_BASE_URL}/search?part=snippet&q=${enc(q)}&maxResults=10&type=${cleanMode === 'username' || cleanMode === 'name' ? 'channel' : 'video,channel'}&key=${enc(YOUTUBE_API_KEY)}`);
+        if (r.status !== 200) throw new Error(`YouTube HTTP ${r.status} (quota/chiave?)`);
+        const cards = mapYouTubeItems(r.data);
+        results.push(...cards);
+        presence.youtube = cards.length ? 'trovato-pubblico' : 'non-trovato';
+        note('youtube', 'ok', `Data API v3: ${cards.length} risultati`);
+      } catch (err) { apiFail('youtube', String(err.message || err)); }
+    }
+  }
+
+  if (wanted.includes('reddit')) {
+    try {
+      const url = cleanMode === 'username' && user
+        ? `${REDDIT_BASE_URL}/user/${enc(user)}/about.json`
+        : `${REDDIT_BASE_URL}/search.json?q=${enc(q)}&limit=10&sort=new`;
+      const r = await fetchPublicJson(url);
+      if (r.status === 403 || r.status === 429) {
+        throw new Error(`Reddit HTTP ${r.status}: endpoint pubblico non disponibile lecitamente da qui`);
+      }
+      if (r.status === 404) {
+        presence.reddit = 'non-trovato';
+        note('reddit', 'ok', 'Endpoint pubblico: nessun profilo trovato');
+      } else if (r.status !== 200) {
+        throw new Error(`Reddit HTTP ${r.status}`);
+      } else if (cleanMode === 'username' && r.data && r.data.data) {
+        const d = r.data.data;
+        results.push(socialResult({
+          platform: 'reddit',
+          title: `Reddit: u/${d.name}`,
+          kind: 'fact', source: 'Reddit endpoint pubblico JSON',
+          sourceUrl: `https://www.reddit.com/user/${enc(d.name)}/`,
+          confidence: 80,
+          confidenceReason: 'Profilo pubblico da endpoint Reddit; username uguale altrove resta segnale debole.',
+          description: [typeof d.total_karma === 'number' ? `karma ${d.total_karma}` : '',
+            d.subreddit && d.subreddit.public_description
+              ? stripHtml(d.subreddit.public_description).slice(0, 200) : ''].filter(Boolean).join(' · '),
+          publishedAt: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
+          meta: { username: d.name, domains: extractDomains((d.subreddit && d.subreddit.public_description) || '') },
+        }));
+        presence.reddit = 'trovato-pubblico';
+        note('reddit', 'ok', 'Endpoint pubblico: profilo trovato');
+      } else {
+        const cards = mapRedditItems(r.data);
+        results.push(...cards);
+        presence.reddit = cards.length ? 'trovato-pubblico' : 'non-trovato';
+        note('reddit', 'ok', `Endpoint pubblico: ${cards.length} risultati`);
+      }
+    } catch (err) { apiFail('reddit', String(err.message || err)); }
+  }
+
+  for (const platform of SOCIAL_PIVOT_ONLY) {
+    if (!wanted.includes(platform)) continue;
+    presence[platform] = 'non-verificabile';
+    note(platform, 'ready', 'Niente scraping/login: pivot di ricerca pubblica da aprire nel tuo browser.');
+    results.push(...socialPivots(q, cleanMode, [platform]));
+  }
+
+  const order = { fact: 0, inference: 1, pivot: 2 };
+  results.sort((a, b) => (order[a.kind] - order[b.kind]) || (b.confidence - a.confidence));
+  return {
+    query: q, mode: cleanMode, collectedAt: nowIso(), presence, connectors, results,
+    limits: [
+      'Solo contenuti/profili pubblici via API ufficiali/pubbliche o pivot: niente profili privati, login, scraping o riconoscimento facciale.',
+      'Presenza username: trovato pubblico / non trovato / non verificabile sono esiti distinti; username uguale su piattaforme diverse e un segnale debole, non identita.',
+      'X, Instagram, Facebook, Threads, LinkedIn, TikTok: solo pivot di ricerca pubblica (nessuna API pubblica senza credenziali). YouTube via API solo con YOUTUBE_API_KEY.',
+      'Mastodon copre l istanza mastodon.social e la federazione visibile; Reddit solo se l endpoint pubblico risponde.',
+    ],
+  };
+}
+
+/* Motore correlazione: segnali espliciti tra elementi (schede social, caso,
+   ricerche, posizioni, notizie, esposizione). Ogni arco elenca evidenze con
+   link fonte, tipo segnale, punti e spiegazione. Correlazione non e
+   identita ne prova: conferma/scarto restano manuali e locali. */
+function normalizeElement(el, index) {
+  const meta = (el && el.meta) || {};
+  const text = `${(el && el.title) || ''} ${(el && el.description) || ''}`;
+  return {
+    id: String((el && el.id) || `el-${index}`),
+    title: String((el && el.title) || '(senza titolo)').slice(0, 200),
+    kind: String((el && el.kind) || 'fact'),
+    source: String((el && el.source) || ''),
+    sourceUrl: safeHttpUrl(el && el.sourceUrl),
+    platform: (meta.social && meta.social.platform) || el.platform || null,
+    username: String(meta.username || el.username || '').toLowerCase().replace(/^@/, '') || null,
+    name: String(meta.name || el.name || '').trim().toLowerCase() || null,
+    domains: [...new Set([...(meta.domains || []), ...(el.domains || []),
+      ...extractDomains(text)])].map((d) => String(d).toLowerCase()),
+    hashtags: [...new Set([...(meta.hashtags || []), ...(el.hashtags || []),
+      ...extractHashtags(text)])].map((h) => String(h).toLowerCase()),
+    keywords: [...new Set((el.keywords || []).map((k) => String(k).toLowerCase()))],
+    mentions: [...new Set([...(meta.mentions || []), ...(el.mentions || []),
+      ...extractMentions(text)])].map((m) => String(m).toLowerCase()),
+    at: el.publishedAt || el.at || el.collectedAt || null,
+    lat: typeof (meta.lat ?? el.lat) === 'number' ? (meta.lat ?? el.lat) : null,
+    lon: typeof (meta.lon ?? el.lon) === 'number' ? (meta.lon ?? el.lon) : null,
+  };
+}
+function correlateElements(elements) {
+  const els = (Array.isArray(elements) ? elements : []).slice(0, 80)
+    .map(normalizeElement);
+  const edges = [];
+  for (let i = 0; i < els.length; i += 1) {
+    for (let j = i + 1; j < els.length; j += 1) {
+      const a = els[i]; const b = els[j];
+      if (a.id === b.id) continue;
+      const signals = [];
+      const evidence = (label, points) => signals.push({
+        label, points,
+        sources: [a.sourceUrl, b.sourceUrl].filter(Boolean),
+      });
+      if (a.username && b.username && a.username === b.username) {
+        evidence(`Stesso username pubblico "@${a.username}" (segnale debole: puo essere omonimo)`, 35);
+      }
+      const sharedDomains = a.domains.filter((d) => b.domains.includes(d));
+      if (sharedDomains.length) {
+        evidence(`Stesso dominio/link pubblico: ${sharedDomains.slice(0, 3).join(', ')}`, 30);
+      }
+      if (a.name && b.name && a.name === b.name && a.name.length >= 4) {
+        evidence(`Stesso nome pubblico "${a.name}"`, 20);
+      }
+      const sharedTags = a.hashtags.filter((h) => b.hashtags.includes(h));
+      if (sharedTags.length) {
+        evidence(`Hashtag condivisi: ${sharedTags.slice(0, 4).join(' ')}`, Math.min(24, sharedTags.length * 12));
+      }
+      const sharedKw = a.keywords.filter((k) => k.length > 3 && b.keywords.includes(k));
+      if (sharedKw.length) {
+        evidence(`Parole chiave condivise: ${sharedKw.slice(0, 4).join(', ')}`, Math.min(16, sharedKw.length * 8));
+      }
+      if (a.username && b.mentions.includes(a.username)
+        && b.username && a.mentions.includes(b.username)) {
+        evidence('Menzioni reciproche pubbliche', 25);
+      } else if ((a.username && b.mentions.includes(a.username))
+        || (b.username && a.mentions.includes(b.username))) {
+        evidence('Menzione pubblica in una direzione', 12);
+      }
+      const ta = a.at ? Date.parse(a.at) : NaN;
+      const tb = b.at ? Date.parse(b.at) : NaN;
+      if (Number.isFinite(ta) && Number.isFinite(tb)) {
+        const hours = Math.abs(ta - tb) / 3600000;
+        if (hours <= 48) evidence(`Prossimita temporale dichiarata: ${Math.round(hours)} ore tra le date fonte`, hours <= 6 ? 12 : 8);
+      }
+      if (validCoords(a.lat, a.lon) && validCoords(b.lat, b.lon)) {
+        const km = haversineKm(a.lat, a.lon, b.lat, b.lon);
+        if (km <= 25) evidence(`Prossimita geografica dichiarata: ${Math.round(km * 10) / 10} km tra coordinate fonte`, km <= 2 ? 15 : 10);
+      }
+      if (!signals.length) continue;
+      const score = Math.min(95, signals.reduce((n, s) => n + s.points, 0));
+      if (score < 12) continue;
+      const level = score >= 65 ? 'forte' : score >= 40 ? 'media' : 'debole';
+      edges.push({
+        id: crypto.createHash('sha1')
+          .update(`${[a.id, b.id].sort().join('|')}|${signals.map((s) => s.label).join('|')}`)
+          .digest('hex').slice(0, 16),
+        from: { id: a.id, title: a.title, source: a.source, sourceUrl: a.sourceUrl, platform: a.platform },
+        to: { id: b.id, title: b.title, source: b.source, sourceUrl: b.sourceUrl, platform: b.platform },
+        signals, score, level, collectedAt: nowIso(),
+        warning: 'Correlazione da segnali pubblici: non e identita ne prova. Conferma o scarta a mano dopo verifica alle fonti.',
+      });
+    }
+  }
+  edges.sort((x, y) => y.score - x.score);
+  return {
+    collectedAt: nowIso(), elements: els.length, edges: edges.slice(0, 100),
+    note: 'Ogni collegamento elenca evidenze e punti: username uguale e omonimia restano segnali deboli finche non li confermi alle fonti.',
+  };
+}
+
+
 /* ---------------- orchestrazione ricerca ---------------- */
 async function runSearch(query, requestedType) {
   const type = requestedType && requestedType !== 'auto' ? requestedType : detectType(query);
@@ -1343,7 +2265,69 @@ async function runSearch(query, requestedType) {
     }
   }
 
-  if (type === 'news') {
+  if (type === 'social') {
+    summary = 'Social pubblico: API ufficiali/pubbliche dove disponibili, pivot dichiarati altrove. Niente profili privati, login o scraping.';
+    const mode = detectType(query) === 'username' ? 'username'
+      : query.trim().startsWith('#') ? 'hashtag' : 'keyword';
+    const social = await socialSearch({ query, mode });
+    results.push(...social.results);
+    connectors.push(...social.connectors.map((c) => ({ name: `Social ${c.name}`, status: c.status, detail: c.detail })));
+    limits.push(...social.limits);
+  } else if (type === 'exposure') {
+    summary = 'Esposizione lecita difensiva: controlla solo email, domini, username e brand tuoi o gestiti con autorizzazione.';
+    limits.push('Niente doxxing ne fughe dati di terzi: metadati HIBP, password k-anonymity, igiene DNS e menzioni pubbliche.');
+    const detected = detectType(query);
+    if (detected === 'email' && validEmail(query)) {
+      normalized = maskEmail(query.trim().toLowerCase());
+      await step('Esposizione email (HIBP)', async () => {
+        const d = await exposureEmail(query);
+        const cards = [result({
+          title: d.configured
+            ? (d.breaches.length ? `${d.breaches.length} violazioni note per ${d.target}` : `Nessuna violazione nota per ${d.target}`)
+            : 'Controllo email HIBP: chiave non configurata',
+          kind: 'inference', source: 'Have I Been Pwned (metadati)',
+          sourceUrl: 'https://haveibeenpwned.com/',
+          confidence: d.configured ? 85 : 40,
+          confidenceReason: d.detail,
+          description: d.breaches.map((b) => `${b.title} (${b.breachDate || 'data ignota'}): ${(b.dataClasses || []).join(', ')}`).join('\n')
+            || 'Apri il pannello Esposizione per pivot gratuiti e checklist.',
+          meta: { exposure: { kind: 'email', target: d.target, status: d.status, breachCount: d.breaches.length } },
+        })];
+        return cards;
+      });
+    } else if (detected === 'domain' && DOMAIN_RE.test(extractDomain(query))) {
+      normalized = extractDomain(query);
+      await step('Igiene DNS dominio', async () => {
+        const d = await exposureDomain(query);
+        return [result({
+          title: `Igiene email ${d.target}: ${d.hygiene.score}/100 (${d.hygiene.level})`,
+          kind: 'inference', source: 'DNS pubblico (SPF/DMARC/DKIM/MX/CAA/DNSSEC)',
+          confidence: 88,
+          confidenceReason: 'Punteggio spiegato voce per voce dai record DNS pubblici.',
+          description: d.hygiene.factors.map((f) => `• ${f.label}`).join('\n'),
+          meta: { exposure: { kind: 'domain', target: d.target, score: d.hygiene.score, level: d.hygiene.level } },
+        })];
+      });
+    } else {
+      normalized = query.trim();
+      await step('Menzioni pubbliche', async () => {
+        const d = await exposureMentions(query);
+        return d.items.length ? d.items.map((i) => result({
+          title: i.title, kind: 'fact', source: i.source, sourceUrl: i.sourceUrl,
+          confidence: i.confidence, confidenceReason: i.confidenceReason,
+          description: i.description, publishedAt: i.publishedAt,
+          meta: { exposure: { kind: 'mentions', term: d.term } },
+        })) : [result({
+          title: `Nessuna menzione recente trovata per "${d.term}"`,
+          kind: 'inference', source: d.source, confidence: 40,
+          confidenceReason: 'Assenza nelle notizie indicizzate recenti non prova assenza sul web.',
+          description: 'Aggiungi il termine alla watchlist nel pannello Esposizione per ricontrollarlo.',
+          meta: { exposure: { kind: 'mentions', term: d.term } },
+        })];
+      });
+    }
+    results.push(...searchPivots(normalized, hibpPivots().map((p) => [p.label, p.url])));
+  } else if (type === 'news') {
     summary = 'Notizie da GDELT (ultimi 7 giorni) con fallback RSS delle testate se GDELT limita le richieste.';
     await step('GDELT', () => gdeltNews(query));
     if (!results.length) await step('RSS testate (fallback)', () => rssNews(query));
@@ -1538,7 +2522,7 @@ async function runSearch(query, requestedType) {
 
   const order = { fact: 0, inference: 1, pivot: 2 };
   results.sort((x, y) => (order[x.kind] - order[y.kind]) || (y.confidence - x.confidence));
-  return { query, type, normalized, summary, limits, connectors, results, collectedAt: nowIso() };
+  return { query: type === 'exposure' ? normalized : query, type, normalized, summary, limits, connectors, results, collectedAt: nowIso() };
 }
 
 /* ---------------- dashboard ---------------- */
@@ -1565,7 +2549,7 @@ async function dashboard() {
     }));
     out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'ok' });
   } catch (e) { out.connectors.push({ name: 'USGS terremoti M4.5+', status: 'error', detail: String(e.message || e) }); }
-  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl', 'Webcam pubbliche (catalogo/Windy)', 'Difesa IP (InternetDB/DNSBL/Tor)']) {
+  for (const name of ['Wikipedia/Wikidata', 'Nominatim/OSM', 'DNS', 'RDAP', 'RIPEstat', 'Internet Archive', 'OpenAlex/Crossref', 'Common Crawl', 'Webcam pubbliche (catalogo/Windy)', 'Difesa IP (InternetDB/DNSBL/Tor)', 'Esposizione lecita (HIBP/k-anonymity/DNS)', 'Social pubblico (GitHub/Bluesky/Mastodon + pivot)']) {
     out.connectors.push({ name, status: 'ready' });
   }
   return out;
@@ -1621,7 +2605,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
-    if (pathname === '/healthz') return sendJson(res, 200, { ok: true, service: 'argus-osint', time: nowIso() });
+    if (pathname === '/healthz' || pathname === '/api/health') return sendJson(res, 200, { ok: true, service: 'argus-osint', version: VERSION, time: nowIso() });
 
     if (pathname === '/api/login' && req.method === 'POST') {
       if (!APP_PASSWORD) return sendJson(res, 503, { error: 'APP_PASSWORD non configurata sul server.' });
@@ -1712,13 +2696,66 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         return sendJson(res, 200, generateIpsRules(body || {}));
       }
+      if (pathname.startsWith('/api/exposure/')) {
+        if (apiRateLimited(clientIp(req), 'exposure', 40, 60 * 1000)) return sendJson(res, 429, { error: 'Troppi controlli esposizione: riprova tra un minuto.' });
+        if (pathname === '/api/exposure/optout' && req.method === 'GET') {
+          return sendJson(res, 200, { collectedAt: nowIso(), items: OPT_OUT_CATALOG });
+        }
+        if (req.method !== 'POST') return sendJson(res, 404, { error: 'Endpoint non trovato.' });
+        const body = await readBody(req);
+        if (pathname === '/api/exposure/email') {
+          const email = String(body.email || '').trim();
+          if (!validEmail(email)) return sendJson(res, 400, { error: 'Email non valida.' });
+          try { return sendJson(res, 200, await exposureEmail(email)); }
+          catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
+        }
+        if (pathname === '/api/exposure/password-range') {
+          const prefix = String(body.prefix || '').trim();
+          if (!validPasswordPrefix(prefix)) return sendJson(res, 400, { error: 'Prefisso non valido: servono esattamente 5 caratteri esadecimali (mai la password intera).' });
+          try { return sendJson(res, 200, await passwordRange(prefix)); }
+          catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
+        }
+        if (pathname === '/api/exposure/domain') {
+          const domain = extractDomain(String(body.domain || ''));
+          if (!DOMAIN_RE.test(domain)) return sendJson(res, 400, { error: 'Dominio non valido.' });
+          try { return sendJson(res, 200, await exposureDomain(domain)); }
+          catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
+        }
+        if (pathname === '/api/exposure/mentions') {
+          const term = String(body.term || '').trim().slice(0, 120);
+          if (term.length < 2) return sendJson(res, 400, { error: 'Termine troppo corto.' });
+          try { return sendJson(res, 200, await exposureMentions(term)); }
+          catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
+        }
+        return sendJson(res, 404, { error: 'Endpoint non trovato.' });
+      }
+      if (pathname === '/api/social/search' && req.method === 'POST') {
+        if (apiRateLimited(clientIp(req), 'social', 40, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe ricerche social: riprova tra un minuto.' });
+        const body = await readBody(req);
+        const query = String(body.query || '').trim().slice(0, 160);
+        if (!query) return sendJson(res, 400, { error: 'Query social vuota.' });
+        try {
+          return sendJson(res, 200, await socialSearch({
+            query, mode: String(body.mode || 'keyword'),
+            platforms: Array.isArray(body.platforms) ? body.platforms.slice(0, 20) : undefined,
+          }));
+        } catch (err) { return sendJson(res, 502, { error: String(err.message || err) }); }
+      }
+      if (pathname === '/api/social/correlate' && req.method === 'POST') {
+        if (apiRateLimited(clientIp(req), 'social', 40, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe correlazioni: riprova tra un minuto.' });
+        const body = await readBody(req, 512 * 1024);
+        if (!Array.isArray(body.elements) || body.elements.length < 2) {
+          return sendJson(res, 400, { error: 'Servono almeno 2 elementi da correlare.' });
+        }
+        return sendJson(res, 200, correlateElements(body.elements));
+      }
       if (pathname === '/api/dashboard') return sendJson(res, 200, await dashboard());
       if (pathname === '/api/search' && req.method === 'POST') {
         if (apiRateLimited(clientIp(req), 'search', 90, 60 * 1000)) return sendJson(res, 429, { error: 'Troppe ricerche: riprova tra un minuto.' });
         const body = await readBody(req);
         const query = String(body.query || '').trim().slice(0, 300);
         if (!query) return sendJson(res, 400, { error: 'Query vuota.' });
-        const allowed = ['auto', 'name', 'company', 'phone', 'address', 'plate', 'domain', 'email', 'ip', 'username', 'object', 'news', 'deep', 'dark'];
+        const allowed = ['auto', 'name', 'company', 'phone', 'address', 'plate', 'domain', 'email', 'ip', 'username', 'object', 'news', 'deep', 'dark', 'exposure', 'social'];
         const type = allowed.includes(body.type) ? body.type : 'auto';
         return sendJson(res, 200, await runSearch(query, type));
       }
@@ -1757,4 +2794,12 @@ module.exports = {
   haversineKm, validCoords, WEBCAM_CATALOG, filterWebcams, mapWindyWebcams,
   ipRiskScore, hardeningChecklist, analyzeLogText, generateIpsRules,
   isPrivateOrLoopback, analyzeIpDefense, webcamsSearch,
+  VERSION, validEmail, maskEmail, mapHibpBreaches, exposureEmail,
+  validPasswordPrefix, parsePasswordRange, passwordRange,
+  parseSpf, parseDmarc, emailHygieneScore, exposureDomain,
+  exposureMentions, OPT_OUT_CATALOG,
+  SOCIAL_PLATFORMS, SOCIAL_PIVOT_ONLY, socialSearch, socialPivots, socialPivotUrl,
+  mapGitHubUsers, mapGitHubRepos, mapBlueskyActors, mapBlueskyPosts,
+  mapMastodonAccounts, mapMastodonStatuses, mapYouTubeItems, mapRedditItems,
+  correlateElements, extractHashtags, extractDomains, extractMentions,
 };

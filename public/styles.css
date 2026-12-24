@@ -329,3 +329,40 @@ body.fx-off *{animation:none !important; transition:none !important}
   white-space:pre-wrap; overflow-wrap:anywhere; margin:0}
 .file-label{display:inline-block; cursor:pointer}
 @media (max-width:560px){.webcam-controls{grid-template-columns:1fr}}
+
+/* A.R.G.U.S. titolo puntato + sottotitolo acronimo: mai trabocco mobile */
+.argus-title{letter-spacing:.18em; overflow-wrap:anywhere}
+.argus-subtitle{letter-spacing:.08em; overflow-wrap:anywhere; text-transform:none}
+.hero-title{font-size:clamp(1.6rem,5vw,2.6rem); font-weight:800; color:var(--cyan2); text-shadow:0 0 26px rgba(0,212,255,.65); margin:0; line-height:1.1}
+.hero-subtitle{color:var(--gold); font-size:clamp(.78rem,2.6vw,1rem); margin:4px 0 14px}
+.login-card h1.argus-title{font-size:clamp(1.7rem,8vw,2.2rem); letter-spacing:.16em}
+.login-card h1 .argus-subtitle{display:block; font-size:clamp(.72rem,3.4vw,.86rem); letter-spacing:.06em; color:var(--gold); margin-top:8px; line-height:1.45}
+.brand strong.argus-title{letter-spacing:.18em}
+.brand small.argus-subtitle{letter-spacing:.05em; font-size:.72rem; text-transform:none; max-width:min(62vw,420px); line-height:1.35}
+@media (max-width:560px){
+  .brand strong.argus-title{font-size:1.02rem; letter-spacing:.12em}
+  .brand small.argus-subtitle{font-size:.64rem; max-width:58vw}
+  .hero-title{letter-spacing:.1em}
+}
+/* Esposizione lecita */
+.exposure-panel h4,.optout-panel h4{margin-top:22px}
+.optout-list{display:grid; gap:10px; margin:12px 0}
+.optout-item{border:1px solid var(--line,rgba(0,212,255,.25)); border-radius:10px; padding:10px 12px}
+.optout-item label{display:flex; gap:10px; align-items:flex-start; cursor:pointer}
+.optout-item small{display:block; color:var(--muted); line-height:1.5; margin-top:4px}
+.optout-item .verified{color:var(--cyan2)}
+.watch-item{display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; border:1px solid var(--line,rgba(0,212,255,.25)); border-radius:10px; padding:10px 12px; margin-bottom:10px}
+.watch-item small{display:block; color:var(--muted); line-height:1.5}
+.breach-item{border-left:3px solid var(--gold); padding:6px 0 6px 12px; margin:10px 0}
+.chips a.chip-link{border:1px solid rgba(0,212,255,.4); background:rgba(3,26,44,.8); color:#d8f4ff; border-radius:99px; padding:6px 11px; font-size:.8rem; text-decoration:none}
+.chips a.chip-link:hover{border-color:var(--gold); color:var(--gold); box-shadow:var(--glow)}
+.social-panel .results-grid{margin-top:14px}
+.corr-item{border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px}
+.corr-item.discarded{opacity:.45}
+.corr-item.confirmed{border-color:var(--gold)}
+.corr-item small{display:block; color:var(--muted); line-height:1.55}
+.corr-item textarea{margin-top:8px}
+.image-drop{border:1.5px dashed var(--line); border-radius:12px; padding:18px; text-align:center; margin:12px 0}
+.image-drop.drag{border-color:var(--gold); box-shadow:var(--glow)}
+.image-stage{overflow:auto; border:1px solid var(--line); border-radius:12px; background:rgba(0,0,0,.35)}
+#imageCanvas{max-width:100%; height:auto; display:block; margin:0 auto; cursor:crosshair; touch-action:none}

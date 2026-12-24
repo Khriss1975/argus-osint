@@ -216,6 +216,8 @@ function showApp() {
   loadSystemConfig();
   loadWebcams();
   renderPositions();
+  loadOptout();
+  autoCheckWatchlist();
 }
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -330,7 +332,7 @@ async function loadDashboard() {
 $('#refreshDash').addEventListener('click', loadDashboard);
 
 /* ---------- ricerca ---------- */
-const TYPE_LABELS = { name: 'NOME', company: 'AZIENDA', phone: 'TELEFONO', address: 'INDIRIZZO', plate: 'TARGA', domain: 'DOMINIO', email: 'EMAIL', ip: 'IP', username: 'USERNAME', object: 'OGGETTO', news: 'NOTIZIE', deep: 'DEEP WEB', dark: 'DARK WEB' };
+const TYPE_LABELS = { name: 'NOME', company: 'AZIENDA', phone: 'TELEFONO', address: 'INDIRIZZO', plate: 'TARGA', domain: 'DOMINIO', email: 'EMAIL', ip: 'IP', username: 'USERNAME', object: 'OGGETTO', news: 'NOTIZIE', deep: 'DEEP WEB', dark: 'DARK WEB', exposure: 'ESPOSIZIONE LECITA', social: 'SOCIAL PUBBLICO' };
 $('#exampleChips').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-q]');
   if (!btn) return;
@@ -398,6 +400,7 @@ function renderResults(data, resetFilter = true) {
   $('#connectorStrip').innerHTML = data.connectors.map((c) => `
     <span class="connector-chip ${c.status}">${esc(c.name)}: ${esc(c.status)}${c.detail ? ` (${esc(c.detail)})` : ''}</span>`).join('');
   $('#limitsBox').innerHTML = `<strong>LIMITI DICHIARATI</strong><ul>${data.limits.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  if (typeof renderExposureShortcut === 'function') renderExposureShortcut(data);
   const items = data.results.filter((r) => activeFilter === 'all' || r.kind === activeFilter);
   $('#resultsGrid').innerHTML = items.length ? items.map((r) => `
     <article class="result-card">
@@ -468,6 +471,11 @@ function casePayload() {
     weave: typeof lastWeave !== 'undefined' ? lastWeave : null,
     ipDefense: typeof lastDefense !== 'undefined' ? lastDefense : null,
     ids: typeof lastIds !== 'undefined' ? lastIds : null,
+    exposure: typeof exposureSummaryForExport === 'function' ? exposureSummaryForExport() : null,
+    social: typeof lastSocial !== 'undefined' && lastSocial ? { query: lastSocial.query, mode: lastSocial.mode, presence: lastSocial.presence, results: lastSocial.results } : null,
+    correlations: typeof correlationsForExport === 'function' ? correlationsForExport() : [],
+    imagePrivacy: typeof imagePrivacySummary === 'function' ? imagePrivacySummary() : null,
+    imageHashes: typeof imageHashes !== 'undefined' ? imageHashes : [],
     disclaimer: 'Solo fonti pubbliche/ufficiali. Pivot = link da verificare, non fatti. Dato pubblico = dato personale (GDPR).',
   };
 }
@@ -515,6 +523,46 @@ $('#exportMd').addEventListener('click', () => {
     for (const a of p.ids.alerts) lines.push(`- [${a.severity}] ${a.label} · ${a.ip} x${a.count} · ${a.evidence}`);
     lines.push('');
   }
+  if (p.exposure) {
+    const ex = p.exposure;
+    lines.push('## Esposizione lecita (difensiva)', '');
+    if (ex.email) lines.push(`- Email ${ex.email.target}: ${ex.email.configured ? `${ex.email.breachCount} violazioni note HIBP` : 'chiave HIBP non configurata'} (${ex.email.collectedAt})`);
+    if (ex.email && ex.email.breaches.length) {
+      for (const b of ex.email.breaches) lines.push(`  - ${b.title} (${b.breachDate || 'data ignota'}): ${(b.dataClasses || []).join(', ')}`);
+    }
+    if (ex.password) lines.push(`- Password (k-anonymity, nessun segreto esportato): ${ex.password.present ? `presente in violazioni note, ${ex.password.count} occorrenze` : 'non trovata nel corpus'} (${ex.password.checkedAt})`);
+    if (ex.domain) lines.push(`- Dominio ${ex.domain.target}: igiene email ${ex.domain.score}/100 (${ex.domain.level}); HIBP: ${ex.domain.hibp ? ex.domain.hibp.detail : 'n/d'}`);
+    if (ex.mentions) lines.push(`- Menzioni "${ex.mentions.term}": ${ex.mentions.total} recenti, ${ex.mentions.newCount} novita (${ex.mentions.source})`);
+    if (ex.watchlist.length) lines.push(`- Watchlist locale: ${ex.watchlist.map((w) => `${w.term} (ultimo controllo ${w.lastCheck || 'mai'}, ${w.total} menzioni, ${w.newCount} novita)`).join(' · ')}`);
+    lines.push(`- Checklist opt-out: ${ex.optout.done}/${ex.optout.total} completate${ex.optout.notes ? ` · note: ${ex.optout.notes.replace(/\n/g, ' ')}` : ''}`, '');
+  }
+  if (p.social) {
+    lines.push('## Social pubblico', '',
+      `Query "${p.social.query}" (${p.social.mode}) · presenza: ${Object.entries(p.social.presence || {}).map(([k, v]) => `${k}=${v}`).join(' · ')}`, '');
+    for (const r of p.social.results) {
+      lines.push(`- [${r.kind}] ${r.title} · ${r.source} · confidenza ${r.confidence}%${r.sourceUrl ? ` · ${r.sourceUrl}` : ''}`);
+    }
+    lines.push('');
+  }
+  if (p.correlations && p.correlations.length) {
+    lines.push('## Correlazioni con evidenze (non identita, non prova)', '');
+    for (const e of p.correlations) {
+      lines.push(`### ${e.from.title} <-> ${e.to.title} — ${e.score}/100 (${e.level})${e.manualStatus ? ` · stato manuale: ${e.manualStatus}` : ''}`, '');
+      for (const sig of e.signals) {
+        lines.push(`- +${sig.points} ${sig.label}${sig.sources && sig.sources.length ? ` · evidenze: ${sig.sources.join(' · ')}` : ''}`);
+      }
+      if (e.manualNote) lines.push(`- Nota analista: ${e.manualNote}`);
+      lines.push(`- ${e.warning}`, '');
+    }
+  }
+  if (p.imagePrivacy) {
+    const im = p.imagePrivacy;
+    lines.push('## Immagini & Privacy (locale)', '',
+      `- File: ${im.fileName} (${im.fileSize} byte) · volti rilevati localmente: ${im.facesDetected} · rettangoli oscurati: ${im.rectsObscured}`,
+      `- EXIF presente: ${im.exifPresent ? 'si' : 'no'} · copia senza metadati via Canvas · dHash: ${im.hash || 'non calcolato'}`,
+      `- GPS in export: ${im.gpsIncluded ? `${im.gps.lat}, ${im.gps.lon} (conferma esplicita utente)` : 'escluse di default'}`,
+      `- ${im.note}`, '');
+  }
   lines.push('## Audit ricerche (locale)', '');
   for (const a of p.audit) lines.push(`- ${a.at} — "${a.query}" (${a.type}) · ${a.results} schede`);
   download('osint-report.md', lines.join('\n'), 'text/markdown');
@@ -522,8 +570,12 @@ $('#exportMd').addEventListener('click', () => {
 });
 $('#clearLocal').addEventListener('click', () => {
   if (!confirm('Cancellare caso, note e audit salvati in questo browser? Operazione irreversibile.')) return;
-  ['osint.saved', 'osint.audit', 'osint.caseName', 'osint.caseNotes', 'osint.ai', 'osint.newsGeo'].forEach((k) => localStorage.removeItem(k));
+  ['osint.saved', 'osint.audit', 'osint.caseName', 'osint.caseNotes', 'osint.ai', 'osint.newsGeo', 'osint.watchlist', 'osint.optout', 'osint.watchAuto', 'osint.correlations', 'osint.imageHashes'].forEach((k) => localStorage.removeItem(k));
   saved = []; audit = []; lastWeave = null; lastDefense = null; lastIds = null;
+  watchlist = []; optoutState = { done: {}, notes: '' }; lastExposure = { email: null, domain: null, password: null, mentions: null };
+  renderWatchlist(); renderOptout();
+  lastSocial = null; lastCorrelations = []; correlationState = {}; renderCorrelations();
+  imageHashes = []; imageState = { fileName: null, fileSize: 0, img: null, rects: [], facesDetected: 0, obscured: false, exif: null, hash: null }; drawImageStage(); renderExif();
   animateCounter($('#countSaved'), 0);
   renderCase(); drawGraph(); renderPositions();
   log('Dati locali cancellati.');
@@ -543,9 +595,16 @@ function drawGraph() {
   const queries = [...new Set(saved.map((s) => s.query))];
   if (lastSearch && !queries.includes(lastSearch.query)) queries.push(lastSearch.query);
   queries.slice(0, 6).forEach((q) => nodes.push({ label: q, kind: 'query' }));
-  saved.slice(0, 18).forEach((s) => nodes.push({ label: s.title.slice(0, 34), kind: s.kind, query: s.query }));
+  saved.slice(0, 18).forEach((s) => nodes.push({ label: s.title.slice(0, 34), kind: s.meta && s.meta.social ? 'social' : s.kind, query: s.query, id: s.id }));
   if (lastSearch) lastSearch.results.filter((r) => r.kind !== 'pivot').slice(0, 10)
-    .forEach((r) => nodes.push({ label: r.title.slice(0, 34), kind: r.kind, query: lastSearch.query }));
+    .forEach((r) => nodes.push({ label: r.title.slice(0, 34), kind: r.kind, query: lastSearch.query, id: r.id }));
+  if (typeof lastSocial !== 'undefined' && lastSocial) {
+    lastSocial.results.filter((r) => r.kind !== 'pivot').slice(0, 10)
+      .forEach((r) => nodes.push({
+        label: r.title.slice(0, 34), kind: 'social', id: r.id,
+        query: lastSearch ? lastSearch.query : null,
+      }));
+  }
   if (!nodes.length) {
     ctx.fillStyle = '#9fc6d8'; ctx.font = '15px system-ui';
     ctx.fillText('Nessun nodo: esegui una scansione e salva elementi nel caso.', 24, 48);
@@ -561,6 +620,20 @@ function drawGraph() {
     return { ...n, x: Math.max(46, Math.min(w - 46, x)), y: Math.max(30, Math.min(h - 24, y)) };
   });
   const byQuery = new Map(placed.filter((n) => n.kind === 'query').map((n) => [n.label, n]));
+  // Archi correlazione con evidenze: confermate oro, proposte ciano tenue, scartate escluse.
+  if (typeof lastCorrelations !== 'undefined' && lastCorrelations.length) {
+    const byId = new Map(placed.filter((n) => n.id).map((n) => [n.id, n]));
+    for (const e of lastCorrelations) {
+      const st = (correlationState[e.id] || {}).status;
+      if (st === 'discarded') continue;
+      const a = byId.get(e.from.id); const b = byId.get(e.to.id);
+      if (!a || !b) continue;
+      ctx.strokeStyle = st === 'confirmed' ? 'rgba(255,184,28,0.9)' : 'rgba(55,255,176,0.45)';
+      ctx.lineWidth = st === 'confirmed' ? 2.5 : 1.2;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+  }
   ctx.lineWidth = 1;
   placed.forEach((n) => {
     const hub = n.query && byQuery.get(n.query);
@@ -568,7 +641,7 @@ function drawGraph() {
     ctx.strokeStyle = 'rgba(0,212,255,0.38)';
     ctx.beginPath(); ctx.moveTo(hub.x, hub.y); ctx.lineTo(n.x, n.y); ctx.stroke();
   });
-  const colors = { query: '#ffb81c', fact: '#00d4ff', inference: '#ffb81c', pivot: '#1e7bff' };
+  const colors = { query: '#ffb81c', fact: '#00d4ff', inference: '#ffb81c', pivot: '#1e7bff', social: '#37ffb0' };
   placed.forEach((n) => {
     ctx.beginPath();
     ctx.arc(n.x, n.y, n.kind === 'query' ? 13 : 8, 0, Math.PI * 2);
@@ -716,6 +789,29 @@ function aiContextText() {
   if (typeof lastDefense !== 'undefined' && lastDefense) {
     parts.push(`DIFESA IP: ${lastDefense.ip} rischio ${lastDefense.risk.score}/100 (${lastDefense.risk.level}); fattori: ${lastDefense.risk.factors.map((f) => f.label).join(' · ')}`);
   }
+  if (typeof exposureSummaryForExport === 'function') {
+    const ex = exposureSummaryForExport();
+    const bits = [];
+    if (ex.email) bits.push(`email ${ex.email.target}: ${ex.email.configured ? `${ex.email.breachCount} violazioni note (${ex.email.breaches.map((b) => b.title).join(', ')})` : 'chiave HIBP non configurata'}`);
+    if (ex.password) bits.push(`password k-anonymity: ${ex.password.present ? `presente (${ex.password.count} occorrenze)` : 'non trovata'}`);
+    if (ex.domain) bits.push(`dominio ${ex.domain.target} igiene ${ex.domain.score}/100 (${ex.domain.level})`);
+    if (ex.mentions) bits.push(`menzioni "${ex.mentions.term}": ${ex.mentions.total} recenti, ${ex.mentions.newCount} novita`);
+    if (ex.optout.total) bits.push(`opt-out ${ex.optout.done}/${ex.optout.total}`);
+    if (bits.length) parts.push(`ESPOSIZIONE LECITA (difensiva, nessun dato rubato): ${bits.join(' · ')}`);
+  }
+  if (typeof correlationsForExport === 'function') {
+    const edges = correlationsForExport().filter((e) => e.manualStatus !== 'discarded');
+    if (edges.length) {
+      parts.push(`CORRELAZIONI CON EVIDENZE (mai fatti certi; confermate a mano marcate):\n${edges.slice(0, 20).map((e) => `- [${e.manualStatus === 'confirmed' ? 'CONFERMATA' : 'proposta'} ${e.score}/100] ${e.from.title} <-> ${e.to.title}: ${e.signals.map((s) => s.label).join(' · ')}${e.manualNote ? ` | nota: ${e.manualNote}` : ''}`).join('\n')}`);
+    }
+  }
+  if (typeof lastSocial !== 'undefined' && lastSocial) {
+    parts.push(`SOCIAL PUBBLICO "${lastSocial.query}" (${lastSocial.mode}): presenza ${Object.entries(lastSocial.presence || {}).map(([k, v]) => `${k}=${v}`).join(', ')}; schede: ${lastSocial.results.slice(0, 15).map((r) => `[${r.kind}] ${r.title} (${r.source}, ${r.confidence}%)`).join(' · ')}`);
+  }
+  if (typeof imagePrivacySummary === 'function') {
+    const im = imagePrivacySummary();
+    if (im) parts.push(`IMMAGINI & PRIVACY (locale): ${im.fileName}, volti rilevati ${im.facesDetected}, oscurati ${im.rectsObscured}, EXIF ${im.exifPresent ? 'presente' : 'assente'}, dHash ${im.hash || 'n/d'}${im.gpsIncluded ? `, GPS ${im.gps.lat},${im.gps.lon}` : ', GPS escluse'}. Nessun riconoscimento identificativo.`);
+  }
   if (typeof lastIds !== 'undefined' && lastIds && lastIds.alerts.length) {
     parts.push(`ALERT IDS: ${lastIds.alerts.map((a) => `[${a.severity}] ${a.label} ${a.ip} x${a.count}`).join(' · ')}`);
   }
@@ -798,6 +894,14 @@ async function loadSystemConfig() {
     if (!windy.windyConfigured) {
       $('#windyHelp').textContent = 'Per la copertura mondiale crea una chiave gratuita su api.windy.com/keys e impostala come env WINDY_WEBCAMS_API_KEY su Render (Environment). Catalogo curato e pivot funzionano gia.';
     }
+    const exposure = systemConfigCache.exposure || {};
+    $('#exposureStatus').innerHTML = exposure.hibpConfigured
+      ? '<i></i> HIBP API: CONFIGURATA · PASSWORD K-ANONYMITY'
+      : '<i></i> HIBP API: CHIAVE DA CONFIGURARE · PASSWORD K-ANONYMITY ATTIVA';
+    const social = systemConfigCache.social || {};
+    $('#socialStatus').innerHTML = social.youtubeConfigured
+      ? '<i></i> API: GITHUB/BLUESKY/MASTODON/YOUTUBE · RESTO PIVOT'
+      : '<i></i> API: GITHUB/BLUESKY/MASTODON · YOUTUBE E RESTO PIVOT';
     const defense = systemConfigCache.ipDefense || {};
     $('#defenseStatus').innerHTML = `<i></i> INTERNETDB/DNSBL/TOR ATTIVI${defense.abuseIpDbConfigured ? ' · ABUSEIPDB ON' : ''}${defense.greyNoiseConfigured ? ' · GREYNOISE ON' : ''}`;
     aiApplyMode();
@@ -1335,6 +1439,870 @@ $('#ipsDownload').addEventListener('click', () => {
   if (!lastIps) { $('#ipsError').textContent = 'Genera prima le regole.'; return; }
   download(`argus-ips-${$('#ipsFormat').value}.txt`, $('#ipsOutput').textContent, 'text/plain');
 });
+
+
+
+/* ---------- Esposizione lecita (difensiva) ---------- */
+let lastExposure = { email: null, domain: null, password: null, mentions: null };
+let watchlist = store.get('osint.watchlist', [])
+  .filter((w) => w && typeof w.term === 'string' && w.term.trim())
+  .map((w) => ({
+    term: w.term.slice(0, 120),
+    lastCheck: w.lastCheck || null,
+    seenIds: Array.isArray(w.seenIds) ? w.seenIds.slice(0, 100) : [],
+    newCount: Number(w.newCount) || 0,
+    total: Number(w.total) || 0,
+  }));
+let optoutState = store.get('osint.optout', { done: {}, notes: '' });
+if (!optoutState.done || typeof optoutState.done !== 'object') optoutState.done = {};
+let optoutCatalog = [];
+
+function exposureAudit(label, results) {
+  audit.unshift({ at: new Date().toISOString(), query: label, type: 'esposizione', results });
+  audit = audit.slice(0, 100); store.set('osint.audit', audit);
+  renderCase();
+}
+function pivotChips(pivots) {
+  return `<div class="chips">${(pivots || []).map((p) => `<a class="chip-link" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">${esc(p.label)}</a>`).join('')}</div>`;
+}
+function limitsHtml(limits) {
+  return limits && limits.length
+    ? `<div class="limits-box"><strong>LIMITI</strong><ul>${limits.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : '';
+}
+function openExposurePanel(prefill = {}) {
+  if (prefill.email) $('#exposureEmail').value = prefill.email;
+  if (prefill.domain) $('#exposureDomain').value = prefill.domain;
+  if (prefill.term) $('#watchTerm').value = prefill.term;
+  $('#exposurePanel').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+}
+function renderExposureShortcut(data) {
+  const box = $('#exposureShortcut');
+  if (!box) return;
+  const q = data.query || '';
+  let prefill = null;
+  if (data.type === 'email') prefill = { email: q, domain: q.split('@')[1] || '' };
+  else if (data.type === 'domain') prefill = { domain: data.normalized || q, term: data.normalized || q };
+  else if (data.type === 'username') prefill = { term: q };
+  if (!prefill) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = '<button type="button" class="btn-ghost" id="exposureShortcutBtn">CONTROLLA ESPOSIZIONE LECITA (SOLO SE TUO/AUTORIZZATO)</button>';
+  $('#exposureShortcutBtn').addEventListener('click', () => openExposurePanel(prefill));
+}
+
+async function checkExposureEmail() {
+  const email = $('#exposureEmail').value.trim();
+  if (!email) { $('#exposureError').textContent = 'Inserisci la tua email.'; return; }
+  const btn = $('#exposureEmailBtn');
+  btn.disabled = true; btn.textContent = 'CONTROLLO…'; $('#exposureError').textContent = '';
+  try {
+    const d = await api('/api/exposure/email', { method: 'POST', body: JSON.stringify({ email }) });
+    lastExposure.email = {
+      target: d.target, status: d.status, configured: d.configured,
+      breachCount: (d.breaches || []).length,
+      breaches: (d.breaches || []).map((b) => ({
+        name: b.name, title: b.title, breachDate: b.breachDate, dataClasses: b.dataClasses,
+      })),
+      collectedAt: d.collectedAt,
+    };
+    $('#exposureEmailResult').innerHTML = `
+      <p><strong>${esc(d.target)}</strong> — ${esc(d.detail)}</p>
+      ${(d.breaches || []).map((b) => `
+        <article class="breach-item">
+          <h4>${esc(b.title)}${b.breachDate ? ` · ${esc(b.breachDate)}` : ''}</h4>
+          <p class="muted">Tipi di dato esposti: ${esc((b.dataClasses || []).join(', ') || 'non dichiarati')}
+          ${typeof b.pwnCount === 'number' ? ` · account nella violazione: ${b.pwnCount.toLocaleString('it-IT')}` : ''}
+          ${b.isVerified ? ' · verificata HIBP' : ' · non verificata HIBP'}</p>
+          ${b.description ? `<p>${esc(b.description)}</p>` : ''}
+        </article>`).join('')}
+      ${d.breaches && d.breaches.length ? '<p><strong>Azione:</strong> cambia la password su quei servizi e ovunque l hai riusata, attiva 2FA, valuta un password manager.</p>' : ''}
+      <h4>Pivot gratuiti / ufficiali</h4>${pivotChips(d.pivots)}
+      ${limitsHtml(d.limits)}`;
+    exposureAudit(`email ${d.target} (HIBP)`, (d.breaches || []).length);
+    log(`Esposizione email ${d.target}: ${d.configured ? `${(d.breaches || []).length} violazioni note` : 'chiave HIBP non configurata, pivot mostrati'}.`);
+  } catch (err) {
+    $('#exposureError').textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = 'CONTROLLA EMAIL'; }
+}
+
+async function sha1Hex(text) {
+  const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+async function checkExposurePassword() {
+  const input = $('#exposurePassword');
+  const password = input.value;
+  if (!password) { $('#exposureError').textContent = 'Inserisci la password da verificare.'; return; }
+  if (!crypto.subtle) {
+    $('#exposureError').textContent = 'Web Crypto non disponibile in questo contesto: apri ARGUS via HTTPS o localhost.';
+    return;
+  }
+  const btn = $('#exposurePasswordBtn');
+  btn.disabled = true; btn.textContent = 'CONTROLLO…'; $('#exposureError').textContent = '';
+  try {
+    const hash = await sha1Hex(password);
+    const prefix = hash.slice(0, 5);
+    const suffix = hash.slice(5);
+    // Solo il prefisso anonimo lascia il browser; confronto suffisso in locale.
+    const d = await api('/api/exposure/password-range', {
+      method: 'POST', body: JSON.stringify({ prefix }),
+    });
+    const found = (d.entries || []).find((e) => e.suffix === suffix);
+    const count = found ? found.count : 0;
+    lastExposure.password = { present: count > 0, count, checkedAt: new Date().toISOString() };
+    $('#exposurePasswordResult').innerHTML = count > 0
+      ? `<p><strong class="risk-alto">Password presente in violazioni note: ${count.toLocaleString('it-IT')} occorrenze.</strong></p>
+         <p>Cambiala ovunque la usi, rendila unica e attiva la verifica in due passaggi. Non riutilizzarla in varianti prevedibili.</p>
+         <p class="muted">Metodo k-anonymity: inviato solo un prefisso anonimo dell'hash; la password non e stata salvata ne trasmessa intera.</p>`
+      : `<p><strong>Password non trovata nel corpus Pwned Passwords.</strong></p>
+         <p class="muted">Buon segno, non una garanzia: resta unica, lunga e con 2FA. Metodo k-anonymity: la password non ha lasciato questo browser.</p>`;
+    exposureAudit('controllo password (k-anonymity)', count > 0 ? 1 : 0);
+    log(`Controllo password k-anonymity: ${count > 0 ? 'presente in violazioni note' : 'non trovata'}.`);
+  } catch (err) {
+    $('#exposureError').textContent = err.message;
+  } finally {
+    input.value = '';
+    btn.disabled = false; btn.textContent = 'CONTROLLA PASSWORD';
+  }
+}
+
+async function checkExposureDomain() {
+  const domain = $('#exposureDomain').value.trim();
+  if (!domain) { $('#exposureError').textContent = 'Inserisci il tuo dominio.'; return; }
+  const btn = $('#exposureDomainBtn');
+  btn.disabled = true; btn.textContent = 'ANALISI…'; $('#exposureError').textContent = '';
+  try {
+    const d = await api('/api/exposure/domain', { method: 'POST', body: JSON.stringify({ domain }) });
+    lastExposure.domain = {
+      target: d.target, score: d.hygiene.score, level: d.hygiene.level,
+      spf: d.spf, dmarc: d.dmarc, dkimSelectors: d.dkimSelectors,
+      hibp: d.hibp, collectedAt: d.collectedAt,
+    };
+    const levelClass = d.hygiene.score >= 55 ? '' : d.hygiene.score >= 30 ? 'risk-medio' : 'risk-alto';
+    $('#exposureDomainResult').innerHTML = `
+      <div class="risk-head">
+        <strong class="risk-score ${levelClass}">${d.hygiene.score}/100</strong>
+        <div><h4>Igiene email ${esc(d.hygiene.level)} · ${esc(d.target)}</h4>
+        <p class="muted">Anti-spoofing da record DNS pubblici, spiegato voce per voce.</p></div>
+      </div>
+      <div class="confbar" aria-hidden="true"><i style="width:${d.hygiene.score}%"></i></div>
+      <ul class="weave-list">${d.hygiene.factors.map((f) => `<li>${esc(f.label)}</li>`).join('')}</ul>
+      <p><strong>SPF:</strong> ${esc(d.spf.record || 'assente')}<br>
+      <strong>DMARC:</strong> ${esc(d.dmarc.record || 'assente')}<br>
+      <strong>DKIM (selettori comuni):</strong> ${esc((d.dkimSelectors || []).join(', ') || 'non trovato')}<br>
+      <strong>MX:</strong> ${esc((d.mx || []).join(' · ') || 'nessuno')} · <strong>CAA:</strong> ${esc((d.caa || []).join(' · ') || 'assente')} ·
+      <strong>DNSSEC:</strong> ${d.dnssec === true ? 'attivo' : d.dnssec === false ? 'non rilevato' : 'ignoto'}</p>
+      <h4>Violazioni dominio (HIBP)</h4>
+      <p>${esc(d.hibp.detail)}</p>
+      ${(d.hibp.breaches || []).length ? `<ul class="weave-list">${d.hibp.breaches.map((b) => `<li>${esc(b.name)} — ${b.aliases} caselle</li>`).join('')}</ul>` : ''}
+      <h4>Pivot gratuiti / ufficiali</h4>${pivotChips(d.pivots)}
+      ${limitsHtml(d.limits)}`;
+    exposureAudit(`dominio ${d.target} (igiene DNS)`, d.hygiene.score);
+    log(`Esposizione dominio ${d.target}: igiene ${d.hygiene.score}/100 (${d.hygiene.level}).`);
+  } catch (err) {
+    $('#exposureError').textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = 'ANALIZZA DOMINIO'; }
+}
+
+function saveWatchlist() { store.set('osint.watchlist', watchlist); }
+function renderWatchlist() {
+  const box = $('#watchList');
+  if (!box) return;
+  box.innerHTML = watchlist.length ? watchlist.map((w, i) => `
+    <div class="watch-item">
+      <div><strong>${esc(w.term)}</strong>
+      <small>Ultimo controllo: ${w.lastCheck ? fmtDate(w.lastCheck) : 'mai'} · menzioni recenti: ${w.total} · novita dall ultimo controllo: ${w.newCount}</small></div>
+      <div class="case-actions">
+        <button type="button" class="btn-ghost" data-watch-check="${i}">RICONTROLLA</button>
+        <button type="button" class="btn-ghost danger" data-watch-remove="${i}">RIMUOVI</button>
+      </div>
+    </div>`).join('')
+    : '<p class="muted">Watchlist vuota: aggiungi brand, dominio o username tuoi.</p>';
+  box.querySelectorAll('button[data-watch-check]').forEach((b) => {
+    b.addEventListener('click', () => checkWatchTerm(watchlist[Number(b.dataset.watchCheck)]));
+  });
+  box.querySelectorAll('button[data-watch-remove]').forEach((b) => {
+    b.addEventListener('click', () => {
+      watchlist.splice(Number(b.dataset.watchRemove), 1);
+      saveWatchlist(); renderWatchlist();
+    });
+  });
+}
+async function checkWatchTerm(entry) {
+  if (!entry) return null;
+  const d = await api('/api/exposure/mentions', {
+    method: 'POST', body: JSON.stringify({ term: entry.term }),
+  });
+  const ids = (d.items || []).map((i) => i.id);
+  const previous = new Set(entry.seenIds || []);
+  const isFirst = !entry.lastCheck;
+  entry.newCount = isFirst ? 0 : ids.filter((id) => !previous.has(id)).length;
+  entry.total = ids.length;
+  entry.seenIds = ids.slice(0, 100);
+  entry.lastCheck = new Date().toISOString();
+  saveWatchlist(); renderWatchlist();
+  lastExposure.mentions = {
+    term: d.term, source: d.source, total: ids.length,
+    newCount: entry.newCount, collectedAt: d.collectedAt,
+    items: (d.items || []).map((i) => ({
+      title: i.title, source: i.source, sourceUrl: i.sourceUrl,
+      publishedAt: i.publishedAt, confidence: i.confidence,
+    })),
+  };
+  $('#mentionsResult').innerHTML = `
+    <p><strong>Menzioni pubbliche recenti per "${esc(d.term)}"</strong> · fonte ${esc(d.source)} · ${ids.length} risultati${isFirst ? ' (primo controllo: snapshot salvato)' : ` · ${entry.newCount} novita`}</p>
+    ${d.detail ? `<p class="muted">${esc(d.detail)}</p>` : ''}
+    ${(d.items || []).length ? `<ul class="weave-list">${d.items.map((i) => `<li>${i.sourceUrl ? `<a href="${esc(safeUrl(i.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>` : esc(i.title)}<br><small>${esc(i.source)} · ${i.publishedAt ? fmtDate(i.publishedAt) : 'data ignota'} · confidenza ${i.confidence}%</small></li>`).join('')}</ul>`
+      : '<p class="muted">Nessuna menzione recente nelle notizie indicizzate. Non prova assenza sul web.</p>'}
+    ${limitsHtml(d.limits)}`;
+  exposureAudit(`menzioni "${d.term}"`, ids.length);
+  log(`Watchlist "${d.term}": ${ids.length} menzioni, ${entry.newCount} novita.`);
+  return d;
+}
+async function addWatchTerm() {
+  const term = $('#watchTerm').value.trim().slice(0, 120);
+  if (term.length < 2) { $('#exposureError').textContent = 'Inserisci un termine da monitorare.'; return; }
+  $('#exposureError').textContent = '';
+  let entry = watchlist.find((w) => w.term.toLowerCase() === term.toLowerCase());
+  if (!entry) {
+    entry = { term, lastCheck: null, seenIds: [], newCount: 0, total: 0 };
+    watchlist.unshift(entry);
+    watchlist = watchlist.slice(0, 20);
+    saveWatchlist(); renderWatchlist();
+  }
+  try { await checkWatchTerm(entry); }
+  catch (err) { $('#exposureError').textContent = err.message; }
+}
+async function autoCheckWatchlist() {
+  if (!$('#watchAuto').checked || !watchlist.length) return;
+  for (const entry of watchlist.slice(0, 5)) {
+    try { await checkWatchTerm(entry); } catch { /* controllo leggero: mai bloccare l app */ }
+  }
+}
+
+function renderOptout() {
+  const box = $('#optoutList');
+  if (!box) return;
+  const doneCount = optoutCatalog.filter((i) => optoutState.done[i.id]).length;
+  $('#optoutProgress').textContent = `Progresso: ${doneCount}/${optoutCatalog.length}`;
+  $('#optoutBar').style.width = optoutCatalog.length
+    ? `${Math.round((doneCount / optoutCatalog.length) * 100)}%` : '0%';
+  box.innerHTML = optoutCatalog.length ? optoutCatalog.map((item) => `
+    <article class="optout-item">
+      <label>
+        <input type="checkbox" data-optout="${esc(item.id)}" ${optoutState.done[item.id] ? 'checked' : ''}>
+        <span><strong>${esc(item.name)}</strong>
+        <small>${esc(item.note)}</small>
+        <small class="${item.verified ? 'verified' : ''}">${item.verified
+          ? 'Pagina ufficiale verificata il 24/12/2026.'
+          : 'Percorso noto, da riverificare sul sito ufficiale prima di inviare dati.'}
+        · <a href="${esc(safeUrl(item.url))}" target="_blank" rel="noopener noreferrer">Apri pagina ufficiale</a></small></span>
+      </label>
+    </article>`).join('')
+    : '<p class="muted">Checklist non caricata: ricarica la pagina dopo il login.</p>';
+  box.querySelectorAll('input[data-optout]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      optoutState.done[cb.dataset.optout] = cb.checked;
+      store.set('osint.optout', optoutState);
+      renderOptout();
+    });
+  });
+}
+async function loadOptout() {
+  try {
+    const d = await api('/api/exposure/optout');
+    optoutCatalog = Array.isArray(d.items) ? d.items : [];
+  } catch { optoutCatalog = []; }
+  $('#optoutNotes').value = optoutState.notes || '';
+  renderOptout();
+}
+function exposureSummaryForExport() {
+  const doneCount = optoutCatalog.filter((i) => optoutState.done[i.id]).length;
+  return {
+    email: lastExposure.email,
+    domain: lastExposure.domain,
+    // Solo esito, mai password ne hash/prefisso.
+    password: lastExposure.password
+      ? { present: lastExposure.password.present, count: lastExposure.password.count, checkedAt: lastExposure.password.checkedAt }
+      : null,
+    mentions: lastExposure.mentions,
+    watchlist: watchlist.map((w) => ({
+      term: w.term, lastCheck: w.lastCheck, total: w.total, newCount: w.newCount,
+    })),
+    optout: {
+      done: doneCount, total: optoutCatalog.length,
+      completedIds: optoutCatalog.filter((i) => optoutState.done[i.id]).map((i) => i.id),
+      notes: optoutState.notes || '',
+    },
+    note: 'Esposizione lecita difensiva: nessun dato rubato, nessuna password esportata.',
+  };
+}
+function initExposure() {
+  $('#exposureEmailBtn').addEventListener('click', checkExposureEmail);
+  $('#exposurePasswordBtn').addEventListener('click', checkExposurePassword);
+  $('#exposureDomainBtn').addEventListener('click', checkExposureDomain);
+  $('#watchAdd').addEventListener('click', addWatchTerm);
+  const auto = $('#watchAuto');
+  auto.checked = store.get('osint.watchAuto', false) === true;
+  auto.addEventListener('change', () => store.set('osint.watchAuto', auto.checked));
+  $('#optoutNotes').addEventListener('input', (e) => {
+    optoutState.notes = e.target.value;
+    store.set('osint.optout', optoutState);
+  });
+  for (const [id, fn] of [
+    ['exposureEmail', checkExposureEmail],
+    ['exposurePassword', checkExposurePassword],
+    ['exposureDomain', checkExposureDomain],
+    ['watchTerm', addWatchTerm],
+  ]) {
+    document.getElementById(id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); fn(); }
+    });
+  }
+  renderWatchlist();
+}
+initExposure();
+
+
+
+/* ---------- Social pubblico + correlazione con evidenze ---------- */
+const SOCIAL_PLATFORM_LABELS = {
+  github: 'GitHub (API)', bluesky: 'Bluesky (API)', mastodon: 'Mastodon (API)',
+  youtube: 'YouTube (API/pivot)', reddit: 'Reddit (pubblico/pivot)',
+  x: 'X (pivot)', instagram: 'Instagram (pivot)', facebook: 'Facebook (pivot)',
+  threads: 'Threads (pivot)', linkedin: 'LinkedIn (pivot)', tiktok: 'TikTok (pivot)',
+};
+let lastSocial = null;
+let lastCorrelations = [];
+let correlationState = store.get('osint.correlations', {});
+if (!correlationState || typeof correlationState !== 'object' || Array.isArray(correlationState)) {
+  correlationState = {};
+}
+function initSocialPlatforms() {
+  const box = $('#socialPlatforms');
+  box.innerHTML = '<legend>Piattaforme</legend>' + Object.entries(SOCIAL_PLATFORM_LABELS)
+    .map(([id, label]) => `<label class="check"><input type="checkbox" data-social-platform="${id}" checked> ${esc(label)}</label>`)
+    .join('');
+  const filter = $('#socialFilterPlatform');
+  filter.innerHTML = '<option value="">Tutte</option>' + Object.entries(SOCIAL_PLATFORM_LABELS)
+    .map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
+}
+function renderSocialResults() {
+  const box = $('#socialResults');
+  if (!lastSocial) return;
+  const platform = $('#socialFilterPlatform').value;
+  const minConf = Number($('#socialFilterConf').value) || 0;
+  const items = lastSocial.results.filter((r) => {
+    const p = r.meta && r.meta.social && r.meta.social.platform;
+    return (!platform || p === platform) && r.confidence >= minConf;
+  });
+  box.innerHTML = items.length ? items.map((r) => {
+    const p = (r.meta && r.meta.social && r.meta.social.platform) || '';
+    const presence = (r.meta && r.meta.social && r.meta.social.presence) || '';
+    return `
+    <article class="result-card">
+      <div class="badges">
+        <span class="badge ${esc(r.kind)}">${r.kind === 'fact' ? 'FATTO' : r.kind === 'inference' ? 'INFERENZA' : 'PIVOT'}</span>
+        <span class="badge">${esc(SOCIAL_PLATFORM_LABELS[p] || p)}</span>
+        <span class="badge">CONFIDENZA ${r.confidence}%</span>
+        ${presence ? `<span class="badge">${esc(presence)}</span>` : ''}
+      </div>
+      <h4>${esc(r.title)}</h4>
+      <div class="confbar" aria-hidden="true"><i style="width:${r.confidence}%"></i></div>
+      ${r.description ? `<p>${esc(r.description)}</p>` : ''}
+      <small>Fonte/metodo: ${esc(r.source)} · raccolto ${fmtDate(r.collectedAt)}${r.publishedAt ? ` · pubblicato ${fmtDate(r.publishedAt)}` : ''}<br>${esc(r.confidenceReason)}</small>
+      <div class="card-actions">
+        ${r.sourceUrl ? `<a class="btn-ghost" href="${esc(safeUrl(r.sourceUrl))}" target="_blank" rel="noopener noreferrer">APRI FONTE</a>` : ''}
+        <button type="button" class="btn-ghost" data-social-save="${esc(r.id)}">SALVA NEL CASO</button>
+      </div>
+    </article>`;
+  }).join('') : '<p class="muted">Nessun risultato con questi filtri.</p>';
+  box.querySelectorAll('button[data-social-save]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const r = lastSocial.results.find((x) => x.id === b.dataset.socialSave);
+      if (!r || saved.some((s) => s.id === r.id)) return;
+      saved.unshift({ ...r, query: lastSocial.query, queryType: `social-${lastSocial.mode}` });
+      saved = saved.slice(0, 200);
+      store.set('osint.saved', saved);
+      animateCounter($('#countSaved'), saved.length);
+      renderCase(); drawGraph();
+      log(`Salvato nel caso (social): ${r.title}`);
+    });
+  });
+}
+async function searchSocial() {
+  const query = $('#socialQuery').value.trim();
+  if (!query) { $('#socialError').textContent = 'Inserisci username, nome, brand, hashtag o parola chiave.'; return; }
+  const platforms = $$('#socialPlatforms input[data-social-platform]:checked')
+    .map((cb) => cb.dataset.socialPlatform);
+  if (!platforms.length) { $('#socialError').textContent = 'Seleziona almeno una piattaforma.'; return; }
+  const btn = $('#socialSearchBtn');
+  btn.disabled = true; btn.textContent = 'RICERCA SOCIAL…'; $('#socialError').textContent = '';
+  try {
+    const d = await api('/api/social/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, mode: $('#socialMode').value, platforms }),
+    });
+    lastSocial = d;
+    $('#socialPresence').innerHTML = Object.entries(d.presence || {}).map(([p, v]) => `
+      <span class="connector-chip ${v === 'trovato-pubblico' ? 'ok' : v === 'non-trovato' ? 'error' : 'ready'}">${esc(SOCIAL_PLATFORM_LABELS[p] || p)}: ${esc(v)}</span>`).join('');
+    $('#socialConnectors').innerHTML = (d.connectors || []).map((c) => `
+      <span class="connector-chip ${esc(c.status)}">${esc(c.name)}: ${esc(c.status)}${c.detail ? ` (${esc(c.detail)})` : ''}</span>`).join('');
+    $('#socialLimits').innerHTML = limitsHtml(d.limits);
+    renderSocialResults();
+    audit.unshift({
+      at: new Date().toISOString(), query: `social "${query}" (${d.mode})`,
+      type: 'social', results: d.results.length,
+    });
+    audit = audit.slice(0, 100); store.set('osint.audit', audit);
+    renderCase(); drawGraph();
+    log(`Social pubblico "${query}": ${d.results.length} schede (${d.results.filter((r) => r.kind === 'fact').length} fatti API, ${d.results.filter((r) => r.kind === 'pivot').length} pivot).`);
+  } catch (err) {
+    $('#socialError').textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = 'CERCA NEI SOCIAL PUBBLICI'; }
+}
+
+function correlationElements() {
+  const elements = [];
+  const push = (el) => { if (el && el.title) elements.push(el); };
+  saved.forEach((s) => push(s));
+  if (lastSearch) lastSearch.results.filter((r) => r.kind !== 'pivot').forEach(push);
+  if (lastSocial) lastSocial.results.filter((r) => r.kind !== 'pivot').forEach(push);
+  if (typeof collectPositions === 'function') {
+    collectPositions().forEach((p) => push({
+      id: `pos-${p.title}-${p.at}`, title: p.title, kind: 'fact', source: p.source,
+      sourceUrl: p.sourceUrl, publishedAt: p.at, lat: p.lat, lon: p.lon,
+      description: p.approx ? 'Posizione approssimativa dichiarata' : '',
+    }));
+  }
+  if (dashboardData && Array.isArray(dashboardData.news)) {
+    dashboardData.news.slice(0, 10).forEach(push);
+  }
+  const ex = typeof exposureSummaryForExport === 'function' ? exposureSummaryForExport() : null;
+  if (ex && ex.domain) {
+    push({
+      id: `exposure-domain-${ex.domain.target}`,
+      title: `Dominio proprio ${ex.domain.target} (igiene ${ex.domain.score}/100)`,
+      kind: 'inference', source: 'Esposizione lecita / DNS pubblico',
+      domains: [ex.domain.target], publishedAt: ex.domain.collectedAt,
+    });
+  }
+  if (ex && ex.mentions) {
+    (ex.mentions.items || []).forEach((i) => push({
+      title: i.title, kind: 'fact', source: i.source, sourceUrl: i.sourceUrl,
+      publishedAt: i.publishedAt, keywords: [ex.mentions.term],
+    }));
+  }
+  const seen = new Set();
+  return elements.filter((el) => {
+    const key = el.id || `${el.title}|${el.sourceUrl || ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  }).slice(0, 80);
+}
+function renderCorrelations() {
+  const box = $('#corrList');
+  const showDiscarded = $('#corrShowDiscarded').checked;
+  const edges = lastCorrelations.filter((e) => {
+    const st = (correlationState[e.id] || {}).status;
+    return showDiscarded || st !== 'discarded';
+  });
+  box.innerHTML = edges.length ? edges.map((e) => {
+    const st = correlationState[e.id] || {};
+    return `
+    <article class="corr-item ${esc(st.status || '')}">
+      <div class="badges">
+        <span class="badge inference">CORRELAZIONE ${esc(e.level)} · ${e.score}/100</span>
+        ${st.status ? `<span class="badge">${esc(st.status === 'confirmed' ? 'CONFERMATA A MANO' : 'SCARTATA')}</span>` : ''}
+      </div>
+      <h4>${esc(e.from.title)}<br>↔ ${esc(e.to.title)}</h4>
+      <small>${esc(e.from.source)}${e.from.platform ? ` (${esc(e.from.platform)})` : ''}
+        ${e.from.sourceUrl ? ` · <a href="${esc(safeUrl(e.from.sourceUrl))}" target="_blank" rel="noopener noreferrer">fonte A</a>` : ''}
+        ↔ ${esc(e.to.source)}${e.to.platform ? ` (${esc(e.to.platform)})` : ''}
+        ${e.to.sourceUrl ? ` · <a href="${esc(safeUrl(e.to.sourceUrl))}" target="_blank" rel="noopener noreferrer">fonte B</a>` : ''}
+        · calcolata ${fmtDate(e.collectedAt)}</small>
+      <ul class="weave-list">
+        ${e.signals.map((s) => `<li>+${s.points} — ${esc(s.label)}${s.sources && s.sources.length ? ` (${s.sources.map((u, i) => `<a href="${esc(safeUrl(u))}" target="_blank" rel="noopener noreferrer">evidenza ${i + 1}</a>`).join(' · ')})` : ''}</li>`).join('')}
+      </ul>
+      <p class="muted">${esc(e.warning)}</p>
+      <div class="case-actions">
+        <button type="button" class="btn-ghost" data-corr-confirm="${esc(e.id)}">CONFERMA</button>
+        <button type="button" class="btn-ghost danger" data-corr-discard="${esc(e.id)}">SCARTA</button>
+        <button type="button" class="btn-ghost" data-corr-reset="${esc(e.id)}">AZZERA STATO</button>
+      </div>
+      <label>Nota analista
+        <textarea rows="2" data-corr-note="${esc(e.id)}" placeholder="Perché confermi/scarti, verifica fatta alle fonti…">${esc(st.note || '')}</textarea>
+      </label>
+    </article>`;
+  }).join('')
+    : '<p class="muted">Nessun collegamento sopra soglia con gli elementi attuali, oppure tutti scartati (attiva «Mostra anche scartate»).</p>';
+  const setState = (id, patch) => {
+    correlationState[id] = { ...(correlationState[id] || {}), ...patch };
+    store.set('osint.correlations', correlationState);
+    renderCorrelations(); drawGraph();
+  };
+  box.querySelectorAll('button[data-corr-confirm]').forEach((b) => {
+    b.addEventListener('click', () => setState(b.dataset.corrConfirm, { status: 'confirmed' }));
+  });
+  box.querySelectorAll('button[data-corr-discard]').forEach((b) => {
+    b.addEventListener('click', () => setState(b.dataset.corrDiscard, { status: 'discarded' }));
+  });
+  box.querySelectorAll('button[data-corr-reset]').forEach((b) => {
+    b.addEventListener('click', () => setState(b.dataset.corrReset, { status: null }));
+  });
+  box.querySelectorAll('textarea[data-corr-note]').forEach((ta) => {
+    ta.addEventListener('change', () => {
+      correlationState[ta.dataset.corrNote] = {
+        ...(correlationState[ta.dataset.corrNote] || {}), note: ta.value.slice(0, 1000),
+      };
+      store.set('osint.correlations', correlationState);
+    });
+  });
+}
+async function computeCorrelations() {
+  const elements = correlationElements();
+  if (elements.length < 2) {
+    $('#corrError').textContent = 'Servono almeno 2 elementi: salva schede nel caso, fai una ricerca o una ricerca social.';
+    return;
+  }
+  const btn = $('#correlateBtn');
+  btn.disabled = true; btn.textContent = 'CORRELAZIONE…'; $('#corrError').textContent = '';
+  try {
+    const d = await api('/api/social/correlate', {
+      method: 'POST', body: JSON.stringify({ elements }),
+    });
+    lastCorrelations = d.edges || [];
+    renderCorrelations(); drawGraph();
+    audit.unshift({
+      at: new Date().toISOString(), query: `correlazione ${d.elements} elementi`,
+      type: 'correlazione', results: lastCorrelations.length,
+    });
+    audit = audit.slice(0, 100); store.set('osint.audit', audit);
+    renderCase();
+    log(`Correlazione: ${lastCorrelations.length} collegamenti con evidenze da ${d.elements} elementi (da confermare a mano).`);
+  } catch (err) {
+    $('#corrError').textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = 'CALCOLA CORRELAZIONI'; }
+}
+function correlationsForExport() {
+  return lastCorrelations.map((e) => ({
+    ...e,
+    manualStatus: (correlationState[e.id] || {}).status || null,
+    manualNote: (correlationState[e.id] || {}).note || '',
+  }));
+}
+function initSocial() {
+  initSocialPlatforms();
+  $('#socialSearchBtn').addEventListener('click', searchSocial);
+  $('#socialQuery').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); searchSocial(); }
+  });
+  $('#socialFilterPlatform').addEventListener('change', renderSocialResults);
+  $('#socialFilterConf').addEventListener('change', renderSocialResults);
+  $('#correlateBtn').addEventListener('click', computeCorrelations);
+  $('#corrShowDiscarded').addEventListener('change', renderCorrelations);
+}
+initSocial();
+
+
+
+/* ---------- Immagini & Privacy (tutto locale nel browser) ---------- */
+let imageState = {
+  fileName: null, fileSize: 0, img: null, rects: [], facesDetected: 0,
+  obscured: false, exif: null, hash: null,
+};
+let imageHashes = store.get('osint.imageHashes', [])
+  .filter((h) => h && typeof h.hash === 'string');
+function imagePrivacySummary() {
+  if (!imageState.fileName) return null;
+  const includeGps = $('#exifIncludeGps') && $('#exifIncludeGps').checked;
+  return {
+    fileName: imageState.fileName,
+    fileSize: imageState.fileSize,
+    facesDetected: imageState.facesDetected,
+    rectsObscured: imageState.obscured ? imageState.rects.length : 0,
+    exifPresent: Boolean(imageState.exif && imageState.exif.present),
+    exifRemovedInCleanCopy: true,
+    hash: imageState.hash,
+    gpsIncluded: Boolean(includeGps && imageState.exif && imageState.exif.gps),
+    ...(includeGps && imageState.exif && imageState.exif.gps
+      ? { gps: imageState.exif.gps } : {}),
+    note: 'Elaborazione locale: immagine mai caricata sul server, nessun riconoscimento identificativo.',
+  };
+}
+function drawImageStage() {
+  const canvas = $('#imageCanvas');
+  const ctx = canvas.getContext('2d');
+  if (!imageState.img) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  canvas.width = imageState.img.naturalWidth;
+  canvas.height = imageState.img.naturalHeight;
+  ctx.drawImage(imageState.img, 0, 0);
+  if (imageState.obscured) {
+    for (const r of imageState.rects) pixelateRect(ctx, canvas, r);
+  }
+  ctx.strokeStyle = '#ffb81c';
+  ctx.lineWidth = Math.max(2, canvas.width / 400);
+  for (const r of imageState.rects) ctx.strokeRect(r.x, r.y, r.width, r.height);
+  renderRectList();
+}
+function pixelateRect(ctx, canvas, rect) {
+  const P = window.ArgusImagePrivacy;
+  const r = P ? P.clampRect(rect, canvas.width, canvas.height) : rect;
+  if (r.width < 2 || r.height < 2) return;
+  const small = document.createElement('canvas');
+  const factor = 12;
+  small.width = Math.max(1, Math.round(r.width / factor));
+  small.height = Math.max(1, Math.round(r.height / factor));
+  const sctx = small.getContext('2d');
+  sctx.drawImage(canvas, r.x, r.y, r.width, r.height, 0, 0, small.width, small.height);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, small.width, small.height, r.x, r.y, r.width, r.height);
+  ctx.restore();
+}
+function renderRectList() {
+  const box = $('#rectList');
+  box.innerHTML = imageState.rects.length
+    ? imageState.rects.map((r, i) => `
+      <div class="watch-item"><div><strong>Rettangolo ${i + 1}</strong>
+      <small>x ${Math.round(r.x)} · y ${Math.round(r.y)} · ${Math.round(r.width)}x${Math.round(r.height)} px</small></div>
+      <button type="button" class="btn-ghost danger" data-rect-remove="${i}">RIMUOVI</button></div>`).join('')
+    : '<p class="muted">Nessun rettangolo: rileva i volti o clicca sull immagine per aggiungerne uno manuale.</p>';
+  box.querySelectorAll('button[data-rect-remove]').forEach((b) => {
+    b.addEventListener('click', () => {
+      imageState.rects.splice(Number(b.dataset.rectRemove), 1);
+      drawImageStage();
+    });
+  });
+}
+function renderExif() {
+  const box = $('#exifResult');
+  const exif = imageState.exif;
+  const pivot = $('#exifMapPivot');
+  if (!exif) {
+    box.innerHTML = '<p class="muted">Carica un JPEG per leggere data, modello e GPS eventuale, senza inviare nulla.</p>';
+    pivot.hidden = true;
+    return;
+  }
+  if (!exif.present) {
+    box.innerHTML = `<p><strong>Nessun EXIF leggibile.</strong> ${esc(exif.error || '')}</p>
+      <p class="muted">La copia senza metadati via Canvas resta disponibile: riesportazione rimuove comunque i metadati.</p>`;
+    pivot.hidden = true;
+    return;
+  }
+  box.innerHTML = `
+    <p><strong>EXIF presente.</strong></p>
+    <ul class="weave-list">
+      <li>Marca/modello: ${esc([exif.make, exif.model].filter(Boolean).join(' ') || 'non dichiarati')}</li>
+      <li>Data scatto (originale): ${esc(exif.dateTimeOriginal || 'non dichiarata')}</li>
+      <li>Data file: ${esc(exif.dateTime || 'non dichiarata')}</li>
+      <li>GPS: ${exif.gps
+        ? '<strong>presente</strong> — coordinate non inviate al server ed escluse da export salvo conferma esplicita qui sotto.'
+        : 'assente'}</li>
+    </ul>
+    <p class="muted">Avviso privacy: modello, data e soprattutto GPS possono rivelare luogo e abitudini. Prima di condividere, scarica la copia senza metadati.</p>`;
+  pivot.hidden = !exif.gps;
+}
+async function loadImageFile(file) {
+  if (!file) return;
+  $('#imageError').textContent = '';
+  if (!file.type.startsWith('image/')) {
+    $('#imageError').textContent = 'File non immagine.';
+    return;
+  }
+  const buffer = await file.arrayBuffer();
+  const P = window.ArgusImagePrivacy;
+  imageState = {
+    fileName: file.name, fileSize: file.size, img: null, rects: [],
+    facesDetected: 0, obscured: false,
+    exif: P ? P.parseExifJpeg(buffer) : { present: false, error: 'Parser EXIF non caricato.' },
+    hash: null,
+  };
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    imageState.img = img;
+    drawImageStage();
+    $('#imageInfo').textContent = `${file.name} · ${img.naturalWidth}x${img.naturalHeight}px · ${(file.size / 1024).toFixed(1)} KB · elaborazione solo locale, nessun upload.`;
+    renderExif();
+    $('#imageHashResult').innerHTML = '<p class="muted">Hash non ancora calcolato per questa immagine.</p>';
+    audit.unshift({
+      at: new Date().toISOString(), query: `immagine locale ${file.name}`,
+      type: 'immagini-privacy', results: imageState.exif.present ? 1 : 0,
+    });
+    audit = audit.slice(0, 100); store.set('osint.audit', audit);
+    renderCase();
+    log(`Immagine locale caricata (${file.name}): EXIF ${imageState.exif.present ? 'presente' : 'assente/non leggibile'}, nessun upload.`);
+  };
+  img.onerror = () => { $('#imageError').textContent = 'Immagine non decodificabile dal browser.'; };
+  img.src = url;
+}
+async function detectFaces() {
+  if (!imageState.img) { $('#imageError').textContent = 'Carica prima un immagine locale.'; return; }
+  $('#imageError').textContent = '';
+  if (!('FaceDetector' in window)) {
+    $('#faceStatus').innerHTML = '<i></i> FACE DETECTOR: NON SUPPORTATO (MANUALE)';
+    $('#imageInfo').textContent = 'FaceDetector non disponibile in questo browser (supporto principale: Chrome/Edge recenti su alcune piattaforme). Fallback onesto: aggiungi rettangoli manuali cliccando sull immagine e trascinali per posizionarli, poi oscura.';
+    log('FaceDetector non supportato: fallback oscuramento manuale.');
+    return;
+  }
+  try {
+    const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 50 });
+    const faces = await detector.detect(imageState.img);
+    // Solo bounding box per oscuramento: nessuna caratteristica biometrica.
+    imageState.rects = faces.map((f) => ({
+      x: f.boundingBox.x, y: f.boundingBox.y,
+      width: f.boundingBox.width, height: f.boundingBox.height,
+    }));
+    imageState.facesDetected = faces.length;
+    imageState.obscured = false;
+    drawImageStage();
+    $('#imageInfo').textContent = `Volti rilevati localmente: ${faces.length}. Controlla i rettangoli, aggiungine a mano se manca qualcuno, poi oscura. Nessun riconoscimento identificativo.`;
+    log(`Rilevamento volti locale: ${faces.length} bounding box per oscuramento.`);
+  } catch (err) {
+    $('#imageError').textContent = `Rilevamento fallito (${err.message}): usa i rettangoli manuali.`;
+  }
+}
+function downloadCanvas(canvas, name) {
+  canvas.toBlob((blob) => {
+    if (!blob) { $('#imageError').textContent = 'Esportazione immagine fallita.'; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, 'image/jpeg', 0.92);
+}
+function exportImageCopy(obscured) {
+  if (!imageState.img) { $('#imageError').textContent = 'Carica prima un immagine locale.'; return; }
+  const canvas = document.createElement('canvas');
+  canvas.width = imageState.img.naturalWidth;
+  canvas.height = imageState.img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(imageState.img, 0, 0);
+  if (obscured) {
+    for (const r of imageState.rects) pixelateRect(ctx, canvas, r);
+  }
+  const base = (imageState.fileName || 'immagine').replace(/\.[^.]+$/, '');
+  downloadCanvas(canvas, `${base}-${obscured ? 'oscurata' : 'senza-metadati'}.jpg`);
+  log(`Copia immagine ${obscured ? 'oscurata' : 'senza metadati'} scaricata (Canvas locale, metadati rimossi dalla riesportazione).`);
+}
+function computeImageHash() {
+  if (!imageState.img) { $('#imageError').textContent = 'Carica prima un immagine locale.'; return null; }
+  const P = window.ArgusImagePrivacy;
+  if (!P) { $('#imageError').textContent = 'Modulo hash non caricato.'; return null; }
+  const canvas = document.createElement('canvas');
+  canvas.width = 9; canvas.height = 8;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(imageState.img, 0, 0, 9, 8);
+  const data = ctx.getImageData(0, 0, 9, 8).data;
+  const gray = [];
+  for (let i = 0; i < data.length; i += 4) {
+    gray.push(Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]));
+  }
+  imageState.hash = P.dHashFromGray(gray, 9, 8);
+  const matches = imageHashes.map((h) => ({
+    ...h, distance: P.hammingDistanceHex(imageState.hash, h.hash),
+  })).filter((h) => h.distance !== null).sort((a, b) => a.distance - b.distance);
+  $('#imageHashResult').innerHTML = `
+    <p><strong>dHash:</strong> <code>${esc(imageState.hash)}</code></p>
+    ${matches.length ? `<ul class="weave-list">${matches.slice(0, 10).map((m) => `
+      <li>${esc(m.name)} (${fmtDate(m.at)}): distanza Hamming <strong>${m.distance}</strong>
+      — ${m.distance === 0 ? 'identica/near-duplicata' : m.distance <= 10 ? 'molto simile, probabile duplicato/variante' : m.distance <= 20 ? 'similitudine debole' : 'diversa'}</li>`).join('')}</ul>`
+      : '<p class="muted">Nessun hash salvato nel caso locale da confrontare.</p>'}`;
+  return imageState.hash;
+}
+function initImagePrivacy() {
+  const supported = 'FaceDetector' in window;
+  $('#faceStatus').innerHTML = supported
+    ? '<i></i> FACE DETECTOR: DISPONIBILE (LOCALE)'
+    : '<i></i> FACE DETECTOR: NON SUPPORTATO (MANUALE)';
+  const drop = $('#imageDrop');
+  const input = $('#imageFile');
+  input.addEventListener('change', () => loadImageFile(input.files && input.files[0]));
+  for (const ev of ['dragenter', 'dragover']) {
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('drag'); });
+  }
+  for (const ev of ['dragleave', 'drop']) {
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('drag'); });
+  }
+  drop.addEventListener('drop', (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadImageFile(file);
+  });
+  $('#faceDetectBtn').addEventListener('click', detectFaces);
+  $('#faceBlurBtn').addEventListener('click', () => {
+    if (!imageState.rects.length) {
+      $('#imageError').textContent = 'Nessun rettangolo da oscurare: rileva i volti o aggiungili a mano.';
+      return;
+    }
+    imageState.obscured = true;
+    drawImageStage();
+    log(`Oscurati ${imageState.rects.length} rettangoli via pixelate locale.`);
+  });
+  $('#faceClearRects').addEventListener('click', () => {
+    imageState.rects = []; imageState.obscured = false; drawImageStage();
+  });
+  $('#imageDownloadObscured').addEventListener('click', () => exportImageCopy(true));
+  $('#imageDownloadClean').addEventListener('click', () => exportImageCopy(false));
+  $('#imageHashBtn').addEventListener('click', computeImageHash);
+  $('#imageHashSave').addEventListener('click', () => {
+    const hash = imageState.hash || computeImageHash();
+    if (!hash) return;
+    imageHashes.unshift({ name: imageState.fileName, hash, at: new Date().toISOString() });
+    imageHashes = imageHashes.slice(0, 100);
+    store.set('osint.imageHashes', imageHashes);
+    log('Hash percettivo salvato nel caso locale (solo hash, nome e data).');
+    computeImageHash();
+  });
+  $('#exifMapPivot').addEventListener('click', () => {
+    const gps = imageState.exif && imageState.exif.gps;
+    if (!gps) return;
+    if (!confirm('Aprire le coordinate GPS su OpenStreetMap? Le coordinate verranno inviate a quel servizio esterno.')) return;
+    window.open(`https://www.openstreetmap.org/?mlat=${gps.lat}&mlon=${gps.lon}#map=16/${gps.lat}/${gps.lon}`, '_blank', 'noopener');
+  });
+  // Rettangoli manuali: clic aggiunge, trascinamento sposta.
+  const canvas = $('#imageCanvas');
+  let drag = null;
+  const toImageCoords = (e) => {
+    const box = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - box.left) * (canvas.width / box.width),
+      y: (e.clientY - box.top) * (canvas.height / box.height),
+    };
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!imageState.img) return;
+    const p = toImageCoords(e);
+    const idx = imageState.rects.findIndex((r) => p.x >= r.x && p.x <= r.x + r.width
+      && p.y >= r.y && p.y <= r.y + r.height);
+    if (idx >= 0) {
+      drag = { idx, dx: p.x - imageState.rects[idx].x, dy: p.y - imageState.rects[idx].y };
+    } else {
+      const size = Math.max(60, canvas.width / 8);
+      imageState.rects.push({
+        x: Math.max(0, p.x - size / 2), y: Math.max(0, p.y - size / 2),
+        width: size, height: size,
+      });
+      drag = { idx: imageState.rects.length - 1, dx: size / 2, dy: size / 2 };
+      drawImageStage();
+    }
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const p = toImageCoords(e);
+    const r = imageState.rects[drag.idx];
+    r.x = Math.max(0, Math.min(canvas.width - r.width, p.x - drag.dx));
+    r.y = Math.max(0, Math.min(canvas.height - r.height, p.y - drag.dy));
+    drawImageStage();
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  renderRectList();
+}
+initImagePrivacy();
 
 
 /* ---------- orologio / avvio ---------- */
