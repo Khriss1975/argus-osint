@@ -1,4 +1,4 @@
-# Blueprint Render — OSINT Workbench (piano Free, nessuna carta)
+# Blueprint Render — ARGUS (OSINT) (piano Free, nessuna carta)
 # Limiti Free: il servizio si addormenta dopo ~15 minuti senza traffico
 # (riavvio circa 1 minuto) e non c'e' disco persistente: casi, note e audit
 # vivono nel localStorage del browser dell'utente.
@@ -23,3 +23,19 @@ services:
       # Generata da Render, mai nel repo.
       - key: SESSION_SECRET
         generateValue: true
+      # IA locale via proxy: opzionale, da valorizzare solo su self-hosted
+      # nella stessa rete del motore. Su Render resta vuota (browser-diretta).
+      - key: LOCAL_AI_BASE_URL
+        sync: false
+      - key: LOCAL_AI_MODEL
+        sync: false
+      - key: LOCAL_AI_API_KEY
+        sync: false
+      # Dark web via Tor: DISATTIVATO su Render. Predisposto per self-hosted
+      # con Tor locale (ENABLE_DARKWEB=true + TOR_SOCKS_PROXY).
+      - key: ENABLE_DARKWEB
+        value: "false"
+      - key: TOR_SOCKS_PROXY
+        sync: false
+      - key: OPENALEX_API_KEY
+        sync: false

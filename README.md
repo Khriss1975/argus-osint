@@ -1,6 +1,8 @@
-# OSINT Workbench
+# ARGUS — Advanced Research & Global Understanding System
 
-Workstation OSINT **lecita e verificabile** in stile HUD futuristico (pioggia di codice, radar, anelli luminosi): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto e notizie — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+> Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
+
+Workstation OSINT **lecita e verificabile** in stile HUD Stark Industries/JARVIS (interfaccia olografica ciano/oro, arc-reactor, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
@@ -20,22 +22,25 @@ Variabili ambiente (vedi `.env.example`):
 | `APP_PASSWORD` | Password di accesso al sito. Mai nel repo. |
 | `SESSION_SECRET` | Firma dei cookie di sessione. Su Render generata automaticamente. |
 | `PORT` / `HOST` | Porta e interfaccia (Render li imposta da sé; `HOST=0.0.0.0` nel Blueprint). |
+| `LOCAL_AI_BASE_URL` / `LOCAL_AI_MODEL` / `LOCAL_AI_API_KEY` | Proxy IA locale opzionale (self-hosted). Vuote = solo modalità browser-diretta. |
+| `ENABLE_DARKWEB` / `TOR_SOCKS_PROXY` | Connettore Tor opzionale, **spento di default**. Solo self-hosted con Tor locale. |
 
 ## Test
 
 ```bash
 npm run check   # controllo sintassi
-npm test        # smoke test: avvia il server su porta effimera e verifica auth/API
+npm test        # smoke test: auth, API, deep/dark, proxy IA e Tor con mock locali
 ```
 
 ## Deploy su Render (Free, nessuna carta)
 
-Il file `render.yaml` è un Blueprint: servizio web Node, regione Frankfurt, piano **free**, health check `/healthz`, `APP_PASSWORD` chiesta alla creazione (`sync: false`), `SESSION_SECRET` generata da Render.
+Il file `render.yaml` è un Blueprint: servizio web Node, regione Frankfurt, piano **free**, health check `/healthz`, `APP_PASSWORD` chiesta alla creazione (`sync: false`), `SESSION_SECRET` generata da Render, `ENABLE_DARKWEB=false`.
 
 Limiti del piano Free, dichiarati anche in UI:
 
 - il servizio si addormenta dopo ~15 minuti senza traffico (riavvio circa 1 minuto);
-- nessun disco persistente: caso, note e audit vivono nel **localStorage del browser** e si esportano in report Markdown/JSON.
+- nessun disco persistente: caso, note, audit e impostazioni IA vivono nel **localStorage del browser** e si esportano in report Markdown/JSON;
+- il proxy IA e il connettore Tor **non** funzionano su Render (il motore/Tor stanno sul tuo Mac, non sul server): lì valgono modalità browser-diretta per l'IA e Tor Browser per gli .onion.
 
 ## Fonti e connettori
 
@@ -50,16 +55,51 @@ Limiti del piano Free, dichiarati anche in UI:
 | Telefono | Analisi formale + pivot su elenchi pubblici | Operatore indicativo (portabilità); titolare privato non ricavabile |
 | Targa IT | Validazione formato + pivot ufficiali ACI/PRA, Portale Automobilista, IVASS | Intestatario solo con visura PRA ufficiale |
 | Nome/azienda/username/oggetto | API sopra + pivot mirati marcati | I pivot sono link da verificare, non fatti |
+| Deep web | Internet Archive, OpenAlex, Crossref, Common Crawl + pivot EUR-Lex/Registro Imprese | Archivi e pubblicazioni non indicizzati dai motori generalisti |
+| Dark web | Validazione .onion v3 (formato+checksum), Ahmia come pivot, Tor locale opzionale | Spento di default; vedi sezione dedicata |
 
-Ogni risposta dei connettori è in cache 5 minuti lato server, con timeout e stato dichiarato in UI. Nessun risultato inventato: se una fonte non risponde, l'errore viene mostrato.
+Ogni risposta dei connettori è in cache 5 minuti lato server, con timeout, limite di dimensione e stato dichiarato in UI. Nessun risultato inventato: se una fonte non risponde, l'errore viene mostrato.
+
+## IA locale
+
+Pannello «IA locale» nella dashboard. Due modalità:
+
+### A) Browser-diretta (predefinita, anche dal sito su Render)
+
+Il browser chiama direttamente il motore OpenAI-compatibile sul tuo Mac. Preset: LM Studio `http://127.0.0.1:1234/v1`, MLX `http://127.0.0.1:8080/v1`, Ollama `http://127.0.0.1:11434/v1`, oppure endpoint personalizzato. Impostazioni e chiave opzionale restano nel localStorage del browser.
+
+1. **LM Studio**: carica un modello, avvia il server locale (porta 1234) e attiva **CORS** nelle impostazioni del server.
+2. **MLX** (mlx-lm): avvia `mlx_lm.server` sulla porta 8080; gli id-modello possono essere percorsi assoluti: l'interfaccia mostra il nome cartella ma invia l'id esatto.
+3. **Ollama**: avvia con `OLLAMA_ORIGINS=* ollama serve` per consentire le chiamate dal browser.
+
+Avvertenza: da un sito **HTTPS** alcuni browser bloccano le chiamate a endpoint **HTTP locali** (mixed content). Se il test connessione fallisce dal sito pubblicato, usa l'app in locale (`npm start` sul Mac) oppure la modalità proxy su installazione self-hosted.
+
+### B) Proxy server (self-hosted)
+
+Se il server gira sulla stessa rete del motore, imposta `LOCAL_AI_BASE_URL` (ed eventualmente `LOCAL_AI_MODEL`, `LOCAL_AI_API_KEY`) e scegli «Proxy server» nel pannello. Il client non può indicare URL arbitrari al proxy: l'endpoint lo decide solo l'amministratore via env (anti-SSRF), con sessione obbligatoria, timeout e limiti di dimensione.
+
+In entrambe le modalità all'IA vengono inviate **solo le schede selezionate** (caso salvato, ultima scansione, note). Il prompt di sistema impone citazioni di fonte/URL, distinzione fatti/inferenze e divieto di inventare identità. Se il motore è spento, l'errore è dichiarato: nessuna analisi inventata.
+
+## Deep web e dark web
+
+**Deep web** = contenuti non indicizzati ma leciti: la ricerca «DEEP WEB» interroga Internet Archive, OpenAlex, Crossref e l'indice Common Crawl (per dominio/URL), con pivot ufficiali (EUR-Lex, Registro Imprese). Le schede entrano nel caso e nel report come le altre, con audit locale.
+
+**Dark web** = servizi .onion via Tor, solo per ricerca lecita e monitoraggio difensivo:
+
+- validazione indirizzi .onion v3 (56 caratteri base32, versione e checksum SHA3-256);
+- ricerca termini tramite **Ahmia** come pivot clearnet (nessuno scraping);
+- checklist di sicurezza in UI: Tor Browser aggiornato, niente login personali, niente download, niente pagamenti/acquisti, niente credenziali o fughe dati, finalità registrata nelle note del caso;
+- connettore Tor lato server **predisposto ma disattivato**: su installazione self-hosted con Tor locale, `ENABLE_DARKWEB=true` e `TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050` abilitano la sola verifica di raggiungibilità e titolo della home .onion (limiti stretti, nessun download, nessun login). Su Render resta spento e l'UI lo dichiara. Nessun fetch .onion in chiaro, nessun gateway pubblico, nessun elenco di marketplace/forum illeciti.
 
 ## Sicurezza
 
-- Login a password con confronto timing-safe, rate limit (8 tentativi falliti / 10 minuti per IP).
-- Cookie di sessione `HttpOnly`, `SameSite=Lax`, `Secure` su HTTPS, scadenza 8 ore, firma HMAC.
-- Tutte le API protette; `/healthz` pubblico e minimale.
-- Header di sicurezza e CSP restrittiva (CDN ammessa solo per Leaflet; fallback se irraggiungibile).
-- Segreti solo in variabili ambiente: mai nel repo, nei commit o nei file.
+- Login a password con confronto timing-safe, rate limit (8 tentativi falliti / 10 minuti per IP; limiti anche su ricerche e IA).
+- Cookie di sessione `HttpOnly`, `SameSite=Lax`, `Secure` su HTTPS, scadenza 8 ore, firma HMAC; cookie malformati gestiti senza errori 500.
+- Tutte le API protette; `/healthz` pubblico e minimale; `/api/config` espone solo flag (mai valori env).
+- Header di sicurezza e CSP (Leaflet da CDN con fallback; `connect-src` consente gli endpoint IA locali configurati dall'utente).
+- Escape integrale dei contenuti da API/utente e URL schede validate (solo http/https): niente XSS da fonti.
+- Statici con protezione path traversal; body con limiti di dimensione; risposte delle fonti con tetto di 6 MB.
+- Segreti solo in variabili ambiente o nel localStorage dell'utente: mai nel repo, nei commit o nei file.
 
 ## Privacy e limiti legali
 
@@ -71,4 +111,3 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 - Entity resolution assistita con cluster omonimi e conferma umana.
 - Alert su nomi/aziende/domini/aree; collaborazione multiutente con ruoli e MFA.
 - Archivio prove con hash SHA-256 e database persistente (piano a pagamento o self-hosted).
-- Integrazione con AI locale vincolata alle citazioni.
