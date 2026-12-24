@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F.R.I.D.A.Y. // OSINT WORKBENCH</title>
+<meta name="description" content="Workstation OSINT lecita e verificabile: notizie, entita' pubbliche, domini, IP, indirizzi, telefoni, targhe da fonti pubbliche e ufficiali.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2300ff9d' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2300e5ff'/%3E%3C/svg%3E">
+</head>
+<body>
+<canvas id="matrix" aria-hidden="true"></canvas>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<div id="boot" class="boot" aria-hidden="true">
+  <div class="boot-core">
+    <div class="arc-reactor"><span></span><span></span><span></span></div>
+    <p class="boot-title">F.R.I.D.A.Y.</p>
+    <p class="boot-sub">OSINT WORKBENCH // INIZIALIZZAZIONE SISTEMI</p>
+    <div class="boot-bar"><i id="bootBarFill"></i></div>
+    <p class="boot-log" id="bootLog">caricamento moduli…</p>
+  </div>
+</div>
+
+<section id="loginView" class="login-view" hidden>
+  <form id="loginForm" class="login-card panel tilt">
+    <div class="arc-reactor small"><span></span><span></span><span></span></div>
+    <h1>F.R.I.D.A.Y.<span>OSINT WORKBENCH</span></h1>
+    <p class="login-note">Accesso riservato. Solo fonti pubbliche e ufficiali: niente doxxing, niente fughe dati, niente profili privati.</p>
+    <label for="password">Password di accesso</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••••••">
+    <button type="submit" class="btn-primary" id="loginBtn">SBLOCCA TERMINALE</button>
+    <p class="form-error" id="loginError" role="alert"></p>
+    <p class="login-foot">Sessione cifrata · tentativi limitati · audit locale delle ricerche</p>
+  </form>
+</section>
+
+<main id="appView" hidden>
+  <header class="topbar panel">
+    <div class="brand">
+      <div class="arc-reactor mini"><span></span><span></span><span></span></div>
+      <div>
+        <strong>F.R.I.D.A.Y.</strong>
+        <small>OSINT WORKBENCH // FONTI PUBBLICHE VERIFICATE</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="clock" id="clock">--:--:--</span>
+      <span class="status-pill" id="sysStatus"><i></i> SISTEMI ONLINE</span>
+      <button id="fxToggle" class="btn-ghost" type="button" aria-pressed="true">EFFETTI: ON</button>
+      <button id="logoutBtn" class="btn-ghost danger" type="button">LOGOUT</button>
+    </div>
+  </header>
+
+  <section class="hero panel tilt">
+    <div class="hero-copy">
+      <p class="eyebrow">// RICERCA UNIFICATA · OGNI RISULTATO CON FONTE, DATA E CONFIDENZA</p>
+      <h2>Cosa vuoi <span class="glitch" data-text="verificare">verificare</span>?</h2>
+      <p class="hero-note">Nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto o notizie. Il sistema interroga solo fonti pubbliche/ufficiali e dichiara i limiti: il titolare privato di telefono e targa non si ricava da qui, e chi te lo promette ti sta vendendo una fuga dati.</p>
+      <form id="searchForm" class="search-box">
+        <select id="searchType" aria-label="Tipo di ricerca">
+          <option value="auto">AUTO-RILEVA</option>
+          <option value="name">NOME / PERSONA PUBBLICA</option>
+          <option value="company">AZIENDA</option>
+          <option value="phone">TELEFONO</option>
+          <option value="address">INDIRIZZO</option>
+          <option value="plate">TARGA IT</option>
+          <option value="domain">DOMINIO</option>
+          <option value="email">EMAIL</option>
+          <option value="ip">IP</option>
+          <option value="username">USERNAME</option>
+          <option value="object">OGGETTO / SERIALE</option>
+          <option value="news">NOTIZIE</option>
+        </select>
+        <input id="searchInput" type="search" placeholder="Es. example.com · +39 333 1234567 · AB123CD · Via Roma 1, Milano" autocomplete="off" required>
+        <button type="submit" class="btn-primary" id="searchBtn">ESEGUI SCANSIONE</button>
+      </form>
+      <div class="chips" id="exampleChips">
+        <button type="button" data-q="wikipedia.org" data-t="domain">dominio: wikipedia.org</button>
+        <button type="button" data-q="8.8.8.8" data-t="ip">IP: 8.8.8.8</button>
+        <button type="button" data-q="Piazza del Colosseo, Roma" data-t="address">indirizzo: Colosseo</button>
+        <button type="button" data-q="+39 06 12345678" data-t="phone">telefono: analisi formale</button>
+        <button type="button" data-q="AB123CD" data-t="plate">targa: AB123CD</button>
+        <button type="button" data-q="intelligenza artificiale Italia" data-t="news">notizie: IA in Italia</button>
+      </div>
+      <p class="form-error" id="searchError" role="alert"></p>
+    </div>
+    <div class="radar" aria-hidden="true">
+      <div class="radar-ring r1"></div><div class="radar-ring r2"></div><div class="radar-ring r3"></div>
+      <div class="radar-sweep"></div>
+      <i class="blip b1"></i><i class="blip b2"></i><i class="blip b3"></i><i class="blip b4"></i>
+      <span class="radar-label">GLOBAL<br>SCAN</span>
+    </div>
+  </section>
+
+  <section class="counters">
+    <article class="panel counter tilt"><strong data-counter id="countNews">0</strong><span>NOTIZIE NEL BRIEFING</span></article>
+    <article class="panel counter tilt"><strong data-counter id="countQuakes">0</strong><span>EVENTI SISMICI M4.5+ (24H)</span></article>
+    <article class="panel counter tilt"><strong data-counter id="countConnectors">0</strong><span>CONNETTORI ATTIVI</span></article>
+    <article class="panel counter tilt"><strong data-counter id="countSaved">0</strong><span>ELEMENTI NEL CASO</span></article>
+  </section>
+
+  <section id="resultsSection" class="panel" hidden>
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">// ESITO SCANSIONE</p>
+        <h3 id="resultsTitle">Risultati</h3>
+        <p id="resultsSummary" class="muted"></p>
+      </div>
+      <div class="filters" role="group" aria-label="Filtra risultati">
+        <button type="button" data-filter="all" class="active">TUTTI</button>
+        <button type="button" data-filter="fact">FATTI</button>
+        <button type="button" data-filter="inference">INFERENZE</button>
+        <button type="button" data-filter="pivot">PIVOT</button>
+      </div>
+    </div>
+    <div id="connectorStrip" class="connector-strip"></div>
+    <div id="limitsBox" class="limits-box"></div>
+    <div id="resultsGrid" class="results-grid"></div>
+  </section>
+
+  <div class="layout">
+    <section class="panel map-panel">
+      <div class="section-head"><div><p class="eyebrow">// WORLD VIEW</p><h3>Mappa eventi e risultati</h3></div>
+      <button id="refreshDash" class="btn-ghost" type="button">AGGIORNA BRIEFING</button></div>
+      <div id="map" class="map"></div>
+      <p id="mapFallback" class="muted" hidden>Mappa non caricata (CDN irraggiungibile): gli eventi restano elencati qui sotto con coordinate.</p>
+      <div class="timeline" id="timeline"></div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <div class="section-head"><div><p class="eyebrow">// BRIEFING</p><h3>Notizie dal mondo</h3></div></div>
+        <div id="newsList" class="news-list"><p class="muted">Caricamento briefing GDELT…</p></div>
+      </section>
+      <section class="panel">
+        <div class="section-head"><div><p class="eyebrow">// SENSORI</p><h3>Stato connettori</h3></div></div>
+        <ul id="connectorList" class="connector-list"></ul>
+        <div id="quakeList" class="quake-list"></div>
+      </section>
+    </aside>
+  </div>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">// GRAFO ENTITA'</p><h3>Relazioni del caso</h3></div></div>
+      <canvas id="graph" class="graph" width="900" height="420"></canvas>
+      <p class="muted">Il grafo si costruisce dagli elementi salvati nel caso e dall'ultima scansione. Collegamenti = stessa ricerca, non prova di relazione reale.</p>
+    </section>
+
+    <section class="panel case-panel">
+      <div class="section-head"><div><p class="eyebrow">// CASO LOCALE</p><h3>Prove, note, audit</h3></div></div>
+      <p class="muted">Sul piano Free non c'e' database persistente: caso, note e audit vivono nel <strong>localStorage di questo browser</strong>. Esporta il report per conservarlo.</p>
+      <label for="caseName">Nome caso</label>
+      <input id="caseName" type="text" placeholder="Es. Verifica fornitore X">
+      <label for="caseNotes">Note dell'analista</label>
+      <textarea id="caseNotes" rows="4" placeholder="Finalita' della ricerca, base giuridica, ipotesi da verificare, omonimi da separare…"></textarea>
+      <div class="case-actions">
+        <button id="exportMd" class="btn-ghost" type="button">EXPORT REPORT .MD</button>
+        <button id="exportJson" class="btn-ghost" type="button">EXPORT .JSON</button>
+        <button id="clearLocal" class="btn-ghost danger" type="button">CANCELLA DATI LOCALI</button>
+      </div>
+      <h4>Elementi salvati</h4>
+      <div id="savedList" class="saved-list"><p class="muted">Nessun elemento salvato. Usa “Salva nel caso” sulle schede risultato.</p></div>
+      <h4>Audit ricerche (locale)</h4>
+      <ul id="auditList" class="audit-list"></ul>
+    </section>
+  </div>
+
+  <section class="panel terminal-panel">
+    <div class="section-head"><div><p class="eyebrow">// TERMINALE</p><h3>Log di sistema</h3></div></div>
+    <pre id="terminal" class="terminal" aria-live="polite"></pre>
+  </section>
+
+  <footer class="footer">
+    <p>F.R.I.D.A.Y. OSINT Workbench · MVP di prova · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
+  </footer>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
