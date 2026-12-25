@@ -18,7 +18,7 @@ const PORT = 9333;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function waitJson(url, tries = 50) {
+async function waitJson(url, tries = 150) {
   for (let i = 0; i < tries; i += 1) {
     try { const r = await fetch(url); if (r.ok) return await r.json(); } catch { /* riprova */ }
     await sleep(200);
@@ -61,12 +61,22 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'argus-chrome-'));
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
+    '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+    '--disable-software-rasterizer', '--no-first-run', '--no-default-browser-check',
+    '--hide-scrollbars', '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
     '--window-size=1440,1000', 'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let chromeLog = '';
+  chrome.stderr.on('data', (d) => { chromeLog = (chromeLog + d).slice(-4000); });
+  chrome.on('error', (err) => { chromeLog += `\nspawn error: ${err.message}`; });
   try {
-    const targets = await waitJson(`http://127.0.0.1:${PORT}/json/list`);
+    let targets;
+    try {
+      targets = await waitJson(`http://127.0.0.1:${PORT}/json/list`);
+    } catch (err) {
+      throw new Error(`${err.message}\nChrome (${CHROME}) log:\n${chromeLog || '(vuoto)'}`);
+    }
     const page = targets.find((t) => t.type === 'page');
     if (!page) throw new Error('Nessuna pagina Chrome disponibile');
     const client = cdp(page.webSocketDebuggerUrl);
