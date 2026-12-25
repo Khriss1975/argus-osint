@@ -14,6 +14,40 @@ A.R.G.U.S. è distribuito con licenza [MIT](LICENSE). Contributi benvenuti nel p
 
 Repository: https://github.com/Khriss1975/argus-osint
 
+[![CI](https://github.com/Khriss1975/argus-osint/actions/workflows/ci.yml/badge.svg)](https://github.com/Khriss1975/argus-osint/actions/workflows/ci.yml)
+[![Docker GHCR](https://github.com/Khriss1975/argus-osint/actions/workflows/docker.yml/badge.svg)](https://github.com/Khriss1975/argus-osint/actions/workflows/docker.yml)
+
+## Demo pubblica sola lettura (v1.3)
+
+Modalità vetrina con `ARGUS_DEMO=1`, pensata per un **servizio separato** (in `render.yaml`: `argus-osint-demo`, Render Free): accesso senza password come osservatore demo, banner evidente «DEMO — dati di esempio, sola lettura», caso interamente fittizio precaricato, ricerche limitate a esempi guidati su fonti pubbliche, rate limit stretto anti-abuso. Back office, utenti, chiavi API, database, IA proxy e ogni mutazione sono bloccati **server-side** (403), anche via barra Omni; nessuna chiave API reale viene usata o esposta in demo. Il servizio vero resta protetto da password e non va mai avviato con `ARGUS_DEMO=1`.
+
+**Demo online:** https://argus-osint-demo.onrender.com (Render Free: al primo accesso può impiegare circa un minuto a svegliarsi).
+
+Prova locale: `ARGUS_DEMO=1 PORT=3101 node server.js` e apri http://127.0.0.1:3101.
+
+## Docker e GHCR (v1.3)
+
+Immagine multi-stage Node 24 Alpine, utente non-root, healthcheck, manuale PDF generato in build. Pubblicazione prevista su GitHub Container Registry dal workflow `.github/workflows/docker.yml` (push su `main` e tag `v*`; le pull request costruiscono senza pubblicare):
+
+```bash
+docker pull ghcr.io/khriss1975/argus-osint:latest
+docker run --rm -p 3000:3000 -e APP_PASSWORD='scegli-una-password-lunga' -e SESSION_SECRET='segreto-lungo-casuale' ghcr.io/khriss1975/argus-osint:latest
+```
+
+Con database PostgreSQL incluso (volume persistente, rete interna):
+
+```bash
+cp .env.example .env   # imposta APP_PASSWORD, SESSION_SECRET, POSTGRES_PASSWORD
+docker compose up -d
+# http://127.0.0.1:3000
+```
+
+Variante MySQL: `docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d`. I segreti stanno solo nel file `.env` locale, mai nel repo o nell'immagine (`.dockerignore` rigoroso).
+
+## CI e screenshot (v1.3)
+
+Il workflow `.github/workflows/ci.yml` esegue a ogni push su `main` e pull request: `npm ci`, controllo sintassi, suite test completa, generazione manuale, avvio ARGUS + demo locali e screenshot automatici (dashboard desktop, barra Omni, back office, demo, mobile) con Chrome headless via `scripts/screenshots.js`, caricati come artefatti Actions `argus-screenshots`. In locale: avvia i due server e lancia `npm run screenshots -- screenshots` con `ARGUS_URL`, `ARGUS_DEMO_URL` e `APP_PASSWORD` di test in env.
+
 ## Avvio locale
 
 Requisiti: Node.js >= 20. Dipendenze runtime: driver ufficiali `pg` e `mysql2` per il database opzionale.
@@ -241,7 +275,7 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 - TOTP per-utente con store utenti vero, se ARGUS verrà condiviso oltre il singolo amministratore.
 
 
-## ARGUS v1.3.0 — Parti comuni, ultrawide 49" e multi-schermo
+## ARGUS v1.3.0 — Demo pubblica, Docker/GHCR, CI con screenshot, Parti comuni, ultrawide 49" e multi-schermo
 
 ### Pagina Parti comuni (`/common`)
 Pulsante **PARTI COMUNI** in topbar (o Omni: `apri parti comuni`). Pagina separata dietro login, deep link/refresh dal server, ritorno alla dashboard. Sede completa delle parti trasversali: caso attivo/multi-caso, entita', evidenze e allegati (solo hash), note, timeline del caso, grafo, catena di custodia con verifica, watchlist/allerte, decisioni manuali sulle correlazioni, report Markdown/JSON/stampabile. Stesse chiavi localStorage della dashboard (`argus.cases.v1`, `osint.*`, watchlist/allerte): sincronizzazione tra finestre via eventi storage + BroadcastChannel, nessuna copia parallela. In dashboard restano gli accessi rapidi esistenti (pannello caso, grafo, casi/allerte v1) per non rompere i flussi di salvataggio dalle schede.

@@ -114,3 +114,26 @@ services:
       # Chiave cifratura dedicata per chiavi API/secret TOTP nel database.
       - key: ARGUS_ENCRYPTION_KEY
         sync: false
+  # Demo pubblica sola lettura (v1.3): servizio SEPARATO, nessuna password,
+  # nessuna chiave API, mutazioni bloccate server-side. Da creare solo dopo
+  # approvazione: non tocca il servizio principale qui sopra.
+  - type: web
+    name: argus-osint-demo
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm install --omit=dev && node scripts/build-manual.js
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: 0.0.0.0
+      - key: ARGUS_DEMO
+        value: "1"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ENABLE_DARKWEB
+        value: "false"

@@ -366,3 +366,9 @@ body.fx-off *{animation:none !important; transition:none !important}
 .image-drop.drag{border-color:var(--gold); box-shadow:var(--glow)}
 .image-stage{overflow:auto; border:1px solid var(--line); border-radius:12px; background:rgba(0,0,0,.35)}
 #imageCanvas{max-width:100%; height:auto; display:block; margin:0 auto; cursor:crosshair; touch-action:none}
+
+/* Demo pubblica sola lettura (v1.3) */
+.demo-banner{position:sticky; top:0; z-index:60; margin:0 0 14px; padding:12px 18px; text-align:center;
+  font-weight:700; letter-spacing:.04em; color:#1a1200; background:linear-gradient(90deg,var(--gold,#ffb81c),#ffe08a,var(--gold,#ffb81c));
+  border:1px solid rgba(255,184,28,.8); border-radius:12px; box-shadow:0 0 24px rgba(255,184,28,.35)}
+body.demo-mode #backofficeGear, body.demo-mode #logoutBtn{display:none !important}

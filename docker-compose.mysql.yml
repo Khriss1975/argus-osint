@@ -1,0 +1,23 @@
+# Variante MySQL: docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
+# Sostituisce PostgreSQL con MySQL 8; ARGUS usa lo stesso schema versionato.
+services:
+  argus:
+    environment:
+      DATABASE_URL: mysql://argus:${MYSQL_PASSWORD:-argus-demo-password}@db:3306/argus
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: argus
+      MYSQL_USER: argus
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-argus-demo-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-argus-root-demo-password}
+    volumes:
+      - argus-db-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  argus-db-mysql:

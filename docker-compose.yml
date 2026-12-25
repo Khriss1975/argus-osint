@@ -1,0 +1,47 @@
+# ARGUS + PostgreSQL. Avvio: docker compose up -d
+# Prima imposta APP_PASSWORD e SESSION_SECRET in un file .env locale
+# (mai committato): vedi .env.example.
+services:
+  argus:
+    build: .
+    image: ghcr.io/khriss1975/argus-osint:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      APP_PASSWORD: ${APP_PASSWORD:?Imposta APP_PASSWORD nel file .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Imposta SESSION_SECRET nel file .env}
+      ARGUS_ENCRYPTION_KEY: ${ARGUS_ENCRYPTION_KEY:-}
+      DATABASE_URL: postgres://argus:${POSTGRES_PASSWORD:-argus-demo-password}@db:5432/argus
+      ENABLE_DARKWEB: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - argus-internal
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: argus
+      POSTGRES_USER: argus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-argus-demo-password}
+    volumes:
+      - argus-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U argus -d argus"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - argus-internal
+
+volumes:
+  argus-db:
+
+networks:
+  argus-internal:
+    driver: bridge

@@ -336,4 +336,11 @@
   }
   bind();
   render();
+  fetch('/api/session').then((r) => r.json()).then((session) => {
+    if (session && session.demo) {
+      document.body.classList.add('demo-mode');
+      const banner = $('#demoBanner'); if (banner) banner.hidden = false;
+      const logout = $('#commonLogout'); if (logout) logout.hidden = true;
+    }
+  }).catch(() => {});
 })();

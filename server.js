@@ -18,6 +18,7 @@ const v1 = require('./lib/v1-connectors');
 const backofficeLib = require('./lib/backoffice');
 const omniLib = require('./lib/omni');
 const databaseLib = require('./lib/database');
+const demoLib = require('./lib/demo');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -26,16 +27,17 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const VERSION = '1.3.0';
+const DEMO_MODE = process.env.ARGUS_DEMO === '1';
 const USER_AGENT = 'ARGUS-OSINT/1.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 /* Configurazione runtime back office (precedenza su env, vedi lib/backoffice.js).
    Lo store viene creato dopo EFFECTIVE_SESSION_SECRET; cfg() lo legge a runtime. */
 let backoffice = null;
-function cfg(name) { return backoffice ? backoffice.getConfig(name) : (process.env[name] || ''); }
+function cfg(name) { if (DEMO_MODE) return ''; return backoffice ? backoffice.getConfig(name) : (process.env[name] || ''); }
 const LOCAL_AI_BASE_URL = () => cfg('LOCAL_AI_BASE_URL').replace(/\/+$/, '');
 const LOCAL_AI_MODEL = () => cfg('LOCAL_AI_MODEL');
 const LOCAL_AI_API_KEY = () => cfg('LOCAL_AI_API_KEY');
-const ENABLE_DARKWEB = process.env.ENABLE_DARKWEB === 'true';
+const ENABLE_DARKWEB = !DEMO_MODE && process.env.ENABLE_DARKWEB === 'true';
 const TOR_SOCKS_PROXY = process.env.TOR_SOCKS_PROXY || '';
 const OPENALEX_API_KEY = () => cfg('OPENALEX_API_KEY');
 const HIBP_API_KEY = () => cfg('HIBP_API_KEY');
@@ -69,12 +71,13 @@ backoffice = backofficeLib.createBackoffice({
   env: process.env, secret: EFFECTIVE_SESSION_SECRET,
   dataDir: process.env.ARGUS_DATA_DIR ? String(process.env.ARGUS_DATA_DIR) : null,
 });
-if (typeof v1.setKeyProvider === 'function') v1.setKeyProvider((name) => backoffice.getConfig(name));
+if (typeof v1.setKeyProvider === 'function') v1.setKeyProvider((name) => cfg(name));
 const DB_ENCRYPTION_SECRET = process.env.ARGUS_ENCRYPTION_KEY || EFFECTIVE_SESSION_SECRET;
 const database = databaseLib.createDatabase({ secret: DB_ENCRYPTION_SECRET });
 let databaseState = { connected: false, config: null, lastError: null, origin: null };
 let dbSyncTimer = null;
 function effectiveDbConfig() {
+  if (DEMO_MODE) return null;
   const envCfg = databaseLib.configFromEnv(process.env);
   if (envCfg) return envCfg;
   const saved = backoffice.getSetting('dbConfig');
@@ -156,6 +159,7 @@ function sessionPayload(req) {
   return authLib.verifySession(parseCookies(req).osint_session, EFFECTIVE_SESSION_SECRET, { revocations: sessionRevocations });
 }
 function sessionUser(req) {
+  if (DEMO_MODE) return { ...demoLib.DEMO_USER, expiresAt: null };
   const payload = sessionPayload(req);
   if (!payload) return null;
   const runtime = backoffice ? backoffice.runtimeUser(payload.sub) : null;
@@ -998,8 +1002,8 @@ function systemConfig() {
     },
     exposure: { hibpConfigured: Boolean(HIBP_API_KEY()), passwordCheck: 'k-anonymity' },
     social: { youtubeConfigured: Boolean(YOUTUBE_API_KEY()), githubTokenConfigured: Boolean(GITHUB_TOKEN()), apiPlatforms: ['github', 'bluesky', 'mastodon', 'reddit'], pivotPlatforms: SOCIAL_PIVOT_ONLY },
-    version: VERSION,
-    security: authLib.securityStatus(process.env),
+    version: VERSION, demo: DEMO_MODE,
+    security: authLib.securityStatus(DEMO_MODE ? {} : process.env),
     v1: typeof v1.v1ConnectorStatus === 'function' ? v1.v1ConnectorStatus() : {},
   };
 }
@@ -2750,7 +2754,7 @@ async function dashboard() {
 
 
 /* ---------------- back office + manuale (v1.2) ---------------- */
-const MANUAL_PDF_PATH = path.join(__dirname, 'docs', 'ARGUS-manuale-1.2.pdf');
+const MANUAL_PDF_PATH = path.join(__dirname, 'docs', 'ARGUS-manuale-1.3.pdf');
 function requireCsrf(req, res) {
   const payload = sessionPayload(req);
   const expected = csrfTokenFor(payload);
@@ -2985,9 +2989,15 @@ async function handleOmni(req, res, pathname, user) {
     });
   }
   // execute
+  if (DEMO_MODE && !demoLib.demoOmniAllowed(body.plan)) {
+    return sendJson(res, 403, { error: 'DEMO sola lettura: azione Omni non consentita in demo.' });
+  }
   const validated = omniLib.validatePlan(body.plan, user.role);
   if (!validated.ok) return sendJson(res, 400, { error: validated.error });
   const plan = validated.plan;
+  if (DEMO_MODE && !demoLib.demoOmniAllowed(plan)) {
+    return sendJson(res, 403, { error: 'DEMO sola lettura: azione Omni non consentita in demo.' });
+  }
   if (plan.requiresConfirmation) {
     if (body.confirmed !== true) {
       return sendJson(res, 409, {
@@ -2998,7 +3008,7 @@ async function handleOmni(req, res, pathname, user) {
     if (!requireCsrf(req, res)) return undefined;
   }
   const results = await executeOmniPlan(plan, user, req);
-  backoffice.recordAudit('omni-execute', user.username,
+  if (!DEMO_MODE) backoffice.recordAudit('omni-execute', user.username,
     plan.actions.map((a) => a.action).join(',').slice(0, 160));
   recordAccess('omni-execute', user, clientIp(req));
   return sendJson(res, 200, { ok: true, plan, results });
@@ -3019,7 +3029,7 @@ function securityHeaders(res) {
     "frame-src https://webcams.windy.com https://www.windy.com",
     // connect-src ampio per l'IA locale browser-diretta configurata dall'utente
     // (loopback/LAN HTTPS): l'escaping integrale dei contenuti resta la difesa XSS.
-    "connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*",
+    "connect-src 'self' https: http://127.0.0.1:* http://localhost:*",
     "font-src 'self' data:",
     "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
   ].join('; '));
@@ -3054,9 +3064,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
-    if (pathname === '/healthz' || pathname === '/api/health') return sendJson(res, 200, { ok: true, service: 'argus-osint', version: VERSION, time: nowIso() });
+    if (pathname === '/healthz' || pathname === '/api/health') return sendJson(res, 200, { ok: true, service: 'argus-osint', version: VERSION, demo: DEMO_MODE, time: nowIso() });
 
     if (pathname === '/api/login' && req.method === 'POST') {
+      if (DEMO_MODE) return sendJson(res, 403, { error: 'DEMO sola lettura: nessun login in demo.' });
       const ip = clientIp(req);
       if (loginBlocked(ip)) return sendJson(res, 429, { error: 'Troppi tentativi. Riprova tra qualche minuto.' });
       const body = await readBody(req);
@@ -3094,6 +3105,17 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) {
       const user = sessionUser(req);
       if (!user) return sendJson(res, 401, { error: 'Sessione richiesta.' });
+      if (DEMO_MODE) {
+        if (!demoLib.demoApiAllowed(req.method, pathname)) {
+          return sendJson(res, 403, { error: 'DEMO sola lettura: operazione non consentita in demo.' });
+        }
+        if (apiRateLimited(clientIp(req), 'demo', 40, 60 * 1000)) {
+          return sendJson(res, 429, { error: 'DEMO: troppe richieste, riprova tra un minuto.' });
+        }
+        if (pathname === '/api/demo/examples' && req.method === 'GET') {
+          return sendJson(res, 200, demoLib.demoExamples(nowIso()));
+        }
+      }
       if (!authLib.canAccess(user.role, req.method, pathname)) {
         return sendJson(res, 403, { error: `Ruolo ${user.role}: operazione non consentita.` });
       }
@@ -3102,7 +3124,7 @@ const server = http.createServer(async (req, res) => {
         const stat = fs.statSync(MANUAL_PDF_PATH);
         res.writeHead(200, {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="ARGUS-manuale-1.2.pdf"',
+          'Content-Disposition': 'attachment; filename="ARGUS-manuale-1.3.pdf"',
           'Content-Length': stat.size, 'Cache-Control': 'private, no-store',
         });
         return fs.createReadStream(MANUAL_PDF_PATH).pipe(res);
@@ -3116,8 +3138,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (pathname === '/api/session') {
         return sendJson(res, 200, {
-          ok: true, authenticated: true, user,
-          csrfToken: csrfTokenFor(sessionPayload(req)),
+          ok: true, authenticated: true, user, demo: DEMO_MODE,
+          csrfToken: DEMO_MODE ? null : csrfTokenFor(sessionPayload(req)),
         });
       }
       if (pathname === '/api/account/change-password' && req.method === 'POST') {
@@ -3318,6 +3340,12 @@ const server = http.createServer(async (req, res) => {
         if (!query) return sendJson(res, 400, { error: 'Query vuota.' });
         const allowed = ['auto', 'name', 'company', 'phone', 'address', 'plate', 'domain', 'email', 'ip', 'username', 'object', 'news', 'deep', 'dark', 'exposure', 'social'];
         const type = allowed.includes(body.type) ? body.type : 'auto';
+        if (DEMO_MODE && !demoLib.demoSearchAllowed(query, type)) {
+          return sendJson(res, 403, {
+            error: 'DEMO: ricerca limitata agli esempi guidati.',
+            examples: demoLib.DEMO_SEARCHES,
+          });
+        }
         return sendJson(res, 200, await runSearch(query, type));
       }
       return sendJson(res, 404, { error: 'Endpoint non trovato.' });
@@ -3394,7 +3422,7 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`ARGUS su http://${HOST}:${PORT} (password ${APP_PASSWORD ? 'configurata' : 'MANCANTE: imposta APP_PASSWORD'})`);
+    console.log(DEMO_MODE ? `ARGUS DEMO sola lettura su http://${HOST}:${PORT}` : `ARGUS su http://${HOST}:${PORT} (password ${APP_PASSWORD ? 'configurata' : 'MANCANTE: imposta APP_PASSWORD'})`);
   });
 }
 module.exports = {
@@ -3412,5 +3440,5 @@ module.exports = {
   mapGitHubUsers, mapGitHubRepos, mapBlueskyActors, mapBlueskyPosts,
   mapMastodonAccounts, mapMastodonStatuses, mapYouTubeItems, mapRedditItems,
   correlateElements, extractHashtags, extractDomains, extractMentions,
-  fetchPublic, isPrivateHost, sessionUser, authLib, v1, backoffice, backofficeLib, omniLib, database, databaseLib, MANUAL_PDF_PATH,
+  fetchPublic, isPrivateHost, sessionUser, authLib, v1, backoffice, backofficeLib, omniLib, database, databaseLib, MANUAL_PDF_PATH, DEMO_MODE, demoLib,
 };

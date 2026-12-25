@@ -197,10 +197,30 @@ async function api(path, options = {}) {
 
 /* ---------- auth ---------- */
 let currentUser = null;
+let demoMode = false;
+async function seedDemoExamples() {
+  try {
+    if (store.get('osint.caseName', '')) return;
+    const ex = await api('/api/demo/examples');
+    store.set('osint.saved', ex.saved || []);
+    store.set('osint.caseName', ex.caseName || '');
+    store.set('osint.caseNotes', ex.caseNotes || '');
+    store.set('osint.audit', ex.audit || []);
+    saved = (ex.saved || []).filter((x) => x && x.title);
+  } catch { /* demo senza esempi: dashboard resta usabile */ }
+}
 async function checkSession() {
   try {
     const session = await api('/api/session');
     currentUser = session.user || null;
+    demoMode = Boolean(session.demo || (currentUser && currentUser.demo));
+    if (demoMode) {
+      document.body.classList.add('demo-mode');
+      const banner = $('#demoBanner'); if (banner) banner.hidden = false;
+      const logout = $('#logoutBtn'); if (logout) logout.hidden = true;
+      const gear = $('#backofficeGear'); if (gear) gear.hidden = true;
+      await seedDemoExamples();
+    }
     showApp();
   } catch {
     $('#loginView').hidden = false;

@@ -1,11 +1,11 @@
 'use strict';
-/* Genera docs/ARGUS-manuale-1.2.pdf da docs/manuale.md senza dipendenze.
+/* Genera docs/ARGUS-manuale-1.3.pdf da docs/manuale.md senza dipendenze.
    PDF con testo selezionabile, font standard Helvetica, pagine numerate. */
 const fs = require('node:fs');
 const path = require('node:path');
 
 const SRC = path.join(__dirname, '..', 'docs', 'manuale.md');
-const OUT = path.join(__dirname, '..', 'docs', 'ARGUS-manuale-1.2.pdf');
+const OUT = path.join(__dirname, '..', 'docs', 'ARGUS-manuale-1.3.pdf');
 const PAGE_W = 595; const PAGE_H = 842; // A4
 const MARGIN = 54; const TOP = 770; const BOTTOM = 64;
 

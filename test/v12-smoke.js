@@ -183,7 +183,7 @@ async function testHttp() {
     const manualRes = await fetch(base + '/api/manual.pdf', { headers: { Cookie: adminCookie } });
     assert.equal(manualRes.status, 200);
     assert.match(manualRes.headers.get('content-type'), /application\/pdf/);
-    assert.match(manualRes.headers.get('content-disposition'), /attachment; filename="ARGUS-manuale-1.2.pdf"/);
+    assert.match(manualRes.headers.get('content-disposition'), /attachment; filename="ARGUS-manuale-1.3.pdf"/);
     const pdf = Buffer.from(await manualRes.arrayBuffer());
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     assert.ok(pdf.length > 10000, 'PDF sostanzioso');

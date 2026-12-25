@@ -30,6 +30,7 @@ Workstation OSINT lecita e verificabile. Solo fonti pubbliche, ufficiali o autor
 - 24. Risoluzione problemi
 - 25. Limiti noti
 - 26. Glossario
+- 27. Demo pubblica, Docker e CI
 
 # 1. Accesso, ruoli e 2FA
 Apri il sito ARGUS e inserisci utente e password. Se lasci l'utente vuoto accedi come admin principale. Se per il tuo account e attiva la verifica in due passaggi, premi HO UN CODICE 2FA e inserisci il codice a 6 cifre dell'app authenticator.
@@ -188,3 +189,8 @@ Hosting gratuito: niente disco persistente ne monitoraggio continuo, risveglio l
 Dalla dashboard premi PARTI COMUNI in alto (oppure scrivi nella barra Omni apri parti comuni): si apre la pagina dedicata /common con caso attivo e multi-caso, entita, evidenze e allegati registrati per hash, note, timeline del caso, grafo, catena di custodia con verifica di integrita, watchlist e allerte, decisioni manuali sulle correlazioni e report Markdown, JSON o stampabile. Sono gli stessi dati della dashboard, sincronizzati tra finestre: quello che salvi in una finestra compare nell altra senza ricaricare.
 Il pulsante ULTRAWIDE 49 attiva la griglia multi-colonna per monitor 32:9 come i 49 pollici 5120x1440: su schermi molto larghi parte da sola, col pulsante la forzi o la spegni e la scelta resta salvata nel browser.
 Il pulsante MULTI-SCHERMO apre la finestra compagna: Parti comuni se sei in dashboard, dashboard se sei nelle Parti comuni. Se il browser concede la Window Management API la finestra va sul secondo monitor rilevato; altrimenti si apre un popup da trascinare a mano, e ARGUS te lo dice chiaramente. Comandi Omni equivalenti: layout ultrawide, multi schermo.
+
+# 27. Demo pubblica, Docker e CI
+La demo pubblica e una vetrina sola lettura: entri senza password, vedi un caso interamente fittizio e puoi eseguire solo ricerche guidate su fonti pubbliche. Banner DEMO sempre visibile; back office, utenti, chiavi, database e modifiche sono bloccati dal server, anche dalla barra Omni. Nessuna chiave API reale viene usata in demo.
+Con Docker puoi installare ARGUS in pochi minuti: scarica l'immagine da GitHub Container Registry (ghcr.io/khriss1975/argus-osint) oppure usa docker compose dal repository, che avvia ARGUS e PostgreSQL con volume persistente. Imposta sempre APP_PASSWORD e SESSION_SECRET nel file .env locale, mai nel codice.
+La CI su GitHub esegue test completi e genera screenshot automatici di dashboard, barra Omni, back office, demo e mobile a ogni aggiornamento: se una modifica rompe l'interfaccia, si vede subito dagli artefatti del workflow.
