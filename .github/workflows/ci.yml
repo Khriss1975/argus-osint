@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_PASSWORD: argus-ci-test-password
+      SESSION_SECRET: argus-ci-test-session-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Installa dipendenze
+        run: npm ci
+      - name: Controllo sintassi
+        run: npm run check
+      - name: Test
+        run: npm test
+      - name: Genera manuale PDF
+        run: npm run build-manual
+      - name: Avvia ARGUS e demo per screenshot
+        run: |
+          PORT=3100 HOST=127.0.0.1 node server.js > /tmp/argus.log 2>&1 &
+          ARGUS_DEMO=1 PORT=3101 HOST=127.0.0.1 node server.js > /tmp/argus-demo.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs http://127.0.0.1:3100/healthz && curl -fs http://127.0.0.1:3101/healthz && break
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:3100/healthz
+          curl -fs http://127.0.0.1:3101/healthz
+      - name: Screenshot dashboard, Omni, back office, demo, mobile
+        env:
+          ARGUS_URL: http://127.0.0.1:3100
+          ARGUS_DEMO_URL: http://127.0.0.1:3101
+          CHROME_BIN: google-chrome
+        run: node scripts/screenshots.js screenshots
+      - name: Carica screenshot come artefatti
+        uses: actions/upload-artifact@v4
+        with:
+          name: argus-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
