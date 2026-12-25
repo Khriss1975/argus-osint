@@ -30,7 +30,8 @@
     "start": "node server.js",
     "test": "node test/smoke.js && node test/auth-smoke.js && node test/v1-connectors-smoke.js && node test/v12-smoke.js && node test/v13-smoke.js && node test/demo-smoke.js",
     "build-manual": "node scripts/build-manual.js",
-    "screenshots": "node scripts/screenshots.js"
+    "screenshots": "node scripts/screenshots.js",
+    "pretest": "node scripts/build-manual.js"
   },
   "dependencies": {
     "mysql2": "^3.27.0",
