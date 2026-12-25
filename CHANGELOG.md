@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti di A.R.G.U.S. sono documentate qui.
 
+## [1.3.0] - 2026-12-25
+
+- Pagina dedicata `/common` per le parti comuni trasversali: multi-caso, entita', evidenze/allegati (hash), note, timeline, grafo, catena di custodia, watchlist/allerte, correlazioni manuali e report/export, sincronizzata con la dashboard (localStorage + BroadcastChannel).
+- Layout ultrawide 49" (32:9, es. 5120x1440): griglia multi-colonna reale, auto-attivazione su schermi molto larghi e pulsante dedicato in topbar con scelta persistita.
+- Layout multi-schermo con pulsante dedicato: Window Management API (`getScreenDetails`) per la finestra compagna sul secondo monitor, fallback popup posizionabile con messaggio chiaro; comando Omni per parti comuni/ultrawide/multi-schermo.
+
 ## [1.2.1] - 2026-12-24
 
 - Back office spostato in pagina separata `/backoffice`, aperta dalla ruota dentata in topbar e visibile solo agli admin.

@@ -1,0 +1,78 @@
+/* ARGUS v1.3 — parti comuni, layout ultrawide 49" (32:9) e multi-schermo.
+   Attivazione: classe .layout-ultrawide su <html> (auto su schermi molto
+   larghi o forzata dal pulsante in topbar, scelta in localStorage). */
+.layout-btn[aria-pressed="true"]{border-color:var(--gold);color:#1d1200;background:linear-gradient(90deg,var(--gold),#ffd36b);font-weight:800;box-shadow:0 0 18px rgba(255,184,28,.55)}
+.layout-status{flex-basis:100%;margin:0;color:var(--muted);font-size:.85rem}
+.layout-status:empty{display:none}
+.common-nav{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.common-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.common-grid .span2{grid-column:1/-1}
+.common-counters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.common-list{display:grid;gap:10px;max-height:520px;overflow:auto;padding-right:4px}
+.common-item{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(3,22,38,.72);min-width:0}
+.common-item h4{margin:6px 0;text-transform:none;letter-spacing:.02em;font-size:1rem;color:var(--text)}
+.common-item small{color:var(--muted);overflow-wrap:anywhere}
+.common-timeline{max-height:560px;overflow:auto}
+#commonGraph{width:100%;height:460px;display:block}
+@media (max-width:980px){.common-grid{grid-template-columns:1fr}.common-counters{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:560px){.common-counters{grid-template-columns:1fr 1fr}.layout-btn{flex:1 1 auto}}
+
+/* ---- Ultrawide 49" 32:9 (es. 5120x1440): griglia reale multi-colonna ---- */
+html.layout-ultrawide main{max-width:none;width:100%;padding:16px 22px 36px;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start}
+html.layout-ultrawide main>.topbar,
+html.layout-ultrawide main>.hero,
+html.layout-ultrawide main>#resultsSection,
+html.layout-ultrawide main>.terminal-panel,
+html.layout-ultrawide main>.footer{grid-column:1/-1}
+html.layout-ultrawide main>.omni-panel{grid-column:span 7}
+html.layout-ultrawide main>.counters{grid-column:span 5;grid-template-columns:repeat(4,minmax(0,1fr));align-self:stretch}
+html.layout-ultrawide main>.layout{display:contents}
+html.layout-ultrawide main .layout>.panel,
+html.layout-ultrawide main .layout>.side{min-width:0}
+html.layout-ultrawide .map-panel{grid-column:span 8}
+html.layout-ultrawide .map-panel+.side{grid-column:span 4;display:grid;gap:18px}
+html.layout-ultrawide .ai-panel{grid-column:span 7}
+html.layout-ultrawide .deep-panel{grid-column:span 5}
+html.layout-ultrawide .webcam-panel{grid-column:span 7}
+html.layout-ultrawide .positions-panel{grid-column:span 5}
+html.layout-ultrawide .defense-panel{grid-column:span 6}
+html.layout-ultrawide .ids-panel{grid-column:span 6}
+html.layout-ultrawide .exposure-panel{grid-column:span 7}
+html.layout-ultrawide .optout-panel{grid-column:span 5}
+html.layout-ultrawide .social-panel{grid-column:span 7}
+html.layout-ultrawide .correlation-panel{grid-column:span 5}
+html.layout-ultrawide .image-panel{grid-column:span 12}
+html.layout-ultrawide .v1-panels{display:contents}
+html.layout-ultrawide .v1-panel{grid-column:span 6;min-width:0}
+html.layout-ultrawide .v1-panel.v1-wide{grid-column:span 12}
+html.layout-ultrawide #casesPanel,html.layout-ultrawide #alertsPanel{grid-column:span 6}
+html.layout-ultrawide .case-panel{grid-column:span 5}
+html.layout-ultrawide .layout>.panel:has(>canvas#graph),html.layout-ultrawide .graph-panel{grid-column:span 7}
+html.layout-ultrawide .map{height:min(62vh,760px)}
+html.layout-ultrawide #graph{height:560px;width:100%}
+html.layout-ultrawide .results-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+html.layout-ultrawide .webcam-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+html.layout-ultrawide .hero{grid-template-columns:minmax(0,1fr) 420px}
+html.layout-ultrawide .hero-note{max-width:110ch}
+html.layout-ultrawide .common-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+html.layout-ultrawide .common-grid .span2{grid-column:span 2}
+html.layout-ultrawide .common-grid .span3{grid-column:1/-1}
+html.layout-ultrawide #commonGraph{height:620px}
+html.layout-ultrawide .common-list,html.layout-ultrawide .common-timeline{max-height:68vh}
+/* Schermi larghi non ultrawide forzati: mai overflow orizzontale */
+html.layout-ultrawide body{overflow-x:hidden}
+html.layout-ultrawide .panel{min-width:0}
+@media (max-width:1500px){
+  html.layout-ultrawide main{grid-template-columns:repeat(6,minmax(0,1fr))}
+  html.layout-ultrawide main>.omni-panel,html.layout-ultrawide main>.counters,
+  html.layout-ultrawide .map-panel,html.layout-ultrawide .map-panel+.side,
+  html.layout-ultrawide .ai-panel,html.layout-ultrawide .deep-panel,
+  html.layout-ultrawide .webcam-panel,html.layout-ultrawide .positions-panel,
+  html.layout-ultrawide .defense-panel,html.layout-ultrawide .ids-panel,
+  html.layout-ultrawide .exposure-panel,html.layout-ultrawide .optout-panel,
+  html.layout-ultrawide .social-panel,html.layout-ultrawide .correlation-panel,
+  html.layout-ultrawide .v1-panel,html.layout-ultrawide #casesPanel,
+  html.layout-ultrawide #alertsPanel,html.layout-ultrawide .case-panel,
+  html.layout-ultrawide .graph-panel{grid-column:span 3}
+  html.layout-ultrawide .common-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

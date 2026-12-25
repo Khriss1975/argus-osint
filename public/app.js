@@ -210,6 +210,7 @@ async function checkSession() {
 }
 function showApp() {
   const next = new URLSearchParams(window.location.search).get('next');
+  if (next === '/common') { window.location.replace('/common'); return; }
   if (next === '/backoffice') {
     if (currentUser && currentUser.role === 'admin') {
       window.location.replace('/backoffice');
@@ -2357,6 +2358,18 @@ window.ARGUS_BRIDGE = {
     if (clean.length) addMarkers(clean.map((pt) => ({ lat: Number(pt.lat), lon: Number(pt.lon), title: String(pt.title || 'Punto'), detail: String(pt.detail || ''), color: pt.color || '#37ffb0' })), searchLayer);
   },
 };
+
+/* Sincronizzazione con pagina Parti comuni / finestra compagna (v1.3):
+   ricarica evidenze/audit/note dalle chiavi locali condivise. */
+window.addEventListener('argus:external-state', () => {
+  saved = store.get('osint.saved', []).filter((s) => s && typeof s === 'object' && s.title);
+  audit = store.get('osint.audit', []).filter((a) => a && typeof a === 'object' && a.query);
+  const nameEl = $('#caseName'); if (nameEl) nameEl.value = store.get('osint.caseName', '') || '';
+  const notesEl = $('#caseNotes'); if (notesEl && document.activeElement !== notesEl) notesEl.value = store.get('osint.caseNotes', '') || '';
+  animateCounter($('#countSaved'), saved.length);
+  renderCase(); drawGraph(); renderPositions();
+  log('Stato caso aggiornato da Parti comuni / altra finestra.');
+});
 
 /* ---------- orologio / avvio ---------- */
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('it-IT'); }, 1000);

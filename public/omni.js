@@ -102,6 +102,15 @@
         window.location.href = '/backoffice';
         return;
       }
+      if ((data.panel || params.panel) === 'common') { window.location.href = '/common'; return; }
+      if ((data.panel || params.panel) === 'ultrawide') {
+        if (window.ARGUS_LAYOUT) window.ARGUS_LAYOUT.toggleUltrawide();
+        return;
+      }
+      if ((data.panel || params.panel) === 'multiscreen') {
+        if (window.ARGUS_LAYOUT) window.ARGUS_LAYOUT.openMultiScreen();
+        return;
+      }
       const id = PANEL_IDS[data.panel || params.panel];
       const el = id && document.getElementById(id);
       if (el) { el.hidden = false; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }

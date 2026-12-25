@@ -1,5 +1,5 @@
 # A.R.G.U.S. — Manuale d'istruzioni
-## Advanced Research & Global Understanding System · Versione 1.2.1 · 24 dicembre 2026
+## Advanced Research & Global Understanding System · Versione 1.3.0 · 25 dicembre 2026
 
 Workstation OSINT lecita e verificabile. Solo fonti pubbliche, ufficiali o autorizzate. Ogni scheda dichiara fonte, data di raccolta, tipo (fatto, inferenza o pivot) e confidenza con motivo.
 
@@ -182,3 +182,9 @@ Hosting gratuito: niente disco persistente ne monitoraggio continuo, risveglio l
 - ADS-B: segnali pubblici di posizione trasmessi dagli aeromobili.
 - Catena di custodia: registro collegato da hash che rende evidenti le alterazioni.
 - Allowlist: elenco chiuso di azioni consentite; tutto il resto viene rifiutato.
+
+
+# 22. Parti comuni, ultrawide 49 pollici e multi-schermo
+Dalla dashboard premi PARTI COMUNI in alto (oppure scrivi nella barra Omni apri parti comuni): si apre la pagina dedicata /common con caso attivo e multi-caso, entita, evidenze e allegati registrati per hash, note, timeline del caso, grafo, catena di custodia con verifica di integrita, watchlist e allerte, decisioni manuali sulle correlazioni e report Markdown, JSON o stampabile. Sono gli stessi dati della dashboard, sincronizzati tra finestre: quello che salvi in una finestra compare nell altra senza ricaricare.
+Il pulsante ULTRAWIDE 49 attiva la griglia multi-colonna per monitor 32:9 come i 49 pollici 5120x1440: su schermi molto larghi parte da sola, col pulsante la forzi o la spegni e la scelta resta salvata nel browser.
+Il pulsante MULTI-SCHERMO apre la finestra compagna: Parti comuni se sei in dashboard, dashboard se sei nelle Parti comuni. Se il browser concede la Window Management API la finestra va sul secondo monitor rilevato; altrimenti si apre un popup da trascinare a mano, e ARGUS te lo dice chiaramente. Comandi Omni equivalenti: layout ultrawide, multi schermo.

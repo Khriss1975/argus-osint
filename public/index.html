@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/v1.css">
+<link rel="stylesheet" href="/layout.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2300d4ff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2300e5ff'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -59,12 +60,16 @@
     <div class="top-actions">
       <span class="clock" id="clock">--:--:--</span>
       <span class="status-pill" id="sysStatus"><i></i> SISTEMI ONLINE</span>
+      <a class="btn-ghost" href="/common">PARTI COMUNI</a>
+      <button class="btn-ghost layout-btn" type="button" data-layout-ultrawide aria-pressed="false" aria-label="Attiva o disattiva il layout ultrawide 49 pollici">ULTRAWIDE 49″</button>
+      <button class="btn-ghost layout-btn" type="button" data-layout-multi aria-pressed="false" aria-label="Apri le parti comuni in una finestra compagna su un altro schermo">MULTI-SCHERMO</button>
       <a class="btn-ghost" href="/api/manual.pdf" download>SCARICA MANUALE PDF</a>
       <a id="backofficeGear" class="gear-btn" href="/backoffice" title="Back office" aria-label="Back office" hidden>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09c.24.72.86 1.21 1.54 1.51.68.3 1.46.18 2.02-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.05c.3.68.79 1.3 1.51 1.54H21a2 2 0 1 1 0 4h-.09c-.72.24-1.21.86-1.51 1.51z"/></svg>
       </a>
       <button id="fxToggle" class="btn-ghost" type="button" aria-pressed="true">EFFETTI: ON</button>
       <button id="logoutBtn" class="btn-ghost danger" type="button">LOGOUT</button>
+      <p class="layout-status" id="layoutStatus" role="status"></p>
     </div>
   </header>
 
@@ -138,6 +143,9 @@
       <button type="button" data-omni-example="crea caso Verifica fornitore">crea caso…</button>
       <button type="button" data-omni-example="scarica manuale">scarica manuale</button>
       <button type="button" data-omni-example="apri back office">apri back office</button>
+      <button type="button" data-omni-example="apri parti comuni">apri parti comuni</button>
+      <button type="button" data-omni-example="layout ultrawide">layout ultrawide</button>
+      <button type="button" data-omni-example="multi schermo">multi schermo</button>
     </div>
     <p class="muted">Cronologia locale: <span id="omniHistory"></span></p>
     <p id="omniStatus" role="status"></p>
@@ -565,7 +573,7 @@
   </div>
 
   <div class="layout">
-    <section class="panel">
+    <section class="panel graph-panel">
       <div class="section-head"><div><p class="eyebrow">// GRAFO ENTITA'</p><h3>Relazioni del caso</h3></div></div>
       <canvas id="graph" class="graph" width="900" height="420"></canvas>
       <p class="muted">Il grafo si costruisce dagli elementi salvati nel caso e dall'ultima scansione. Collegamenti = stessa ricerca, non prova di relazione reale.</p>
@@ -573,7 +581,7 @@
 
     <section class="panel case-panel">
       <div class="section-head"><div><p class="eyebrow">// CASO LOCALE</p><h3>Prove, note, audit</h3></div></div>
-      <p class="muted">Sul piano Free non c'e' database persistente: caso, note e audit vivono nel <strong>localStorage di questo browser</strong>. Esporta il report per conservarlo.</p>
+      <p class="muted">Sul piano Free non c'e' database persistente: caso, note e audit vivono nel <strong>localStorage di questo browser</strong>. Esporta il report per conservarlo. Sede completa e organizzata: <a href="/common"><strong>pagina Parti comuni</strong></a> (caso, entita', evidenze, timeline, grafo, custodia, watchlist, report).</p>
       <label for="caseName">Nome caso</label>
       <input id="caseName" type="text" placeholder="Es. Verifica fornitore X">
       <label for="caseNotes">Note dell'analista</label>
@@ -598,7 +606,7 @@
   </section>
 
   <footer class="footer">
-    <p>ARGUS v1.2.1 · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project, Have I Been Pwned/Pwned Passwords (esposizione lecita), GitHub/Bluesky/Mastodon/Reddit pubblici + pivot social · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
+    <p>ARGUS v1.3.0 · Fonti: GDELT, Wikipedia/Wikidata, OpenStreetMap/Nominatim, DNS, RDAP, RIPEstat, USGS, Internet Archive, OpenAlex, Crossref, Common Crawl, Ahmia (pivot), webcam pubbliche/Windy, Shodan InternetDB, DNSBL, Tor Project, Have I Been Pwned/Pwned Passwords (esposizione lecita), GitHub/Bluesky/Mastodon/Reddit pubblici + pivot social · Il dato pubblico resta dato personale: finalita', minimizzazione e conservazione limitata (GDPR).</p>
   </footer>
 </main>
 
@@ -608,5 +616,6 @@
 <script src="/v1.js"></script>
 <script src="/backoffice.js"></script>
 <script src="/omni.js"></script>
+<script src="/layout.js"></script>
 </body>
 </html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A.R.G.U.S. // Parti comuni</title>
+<meta name="description" content="ARGUS — pagina dedicata alle parti comuni: caso attivo, entita', evidenze, timeline, grafo, custodia, watchlist, correlazioni e report.">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/v1.css">
+<link rel="stylesheet" href="/layout.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2300d4ff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2300e5ff'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="holo-grid" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<main id="commonView">
+  <header class="topbar panel">
+    <div class="brand">
+      <div class="arc-reactor mini"><span></span><span></span><span></span></div>
+      <div>
+        <strong class="argus-title">A.R.G.U.S.</strong>
+        <small class="argus-subtitle">Parti comuni · caso, evidenze, timeline, grafo</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="status-pill" id="commonSync"><i></i> SINCRONIZZAZIONE LOCALE ATTIVA</span>
+      <a class="btn-ghost" href="/">← DASHBOARD</a>
+      <button class="btn-ghost layout-btn" type="button" data-layout-ultrawide aria-pressed="false" aria-label="Attiva o disattiva il layout ultrawide 49 pollici">ULTRAWIDE 49″</button>
+      <button class="btn-ghost layout-btn" type="button" data-layout-multi aria-pressed="false" aria-label="Apri la dashboard in una finestra compagna su un altro schermo">MULTI-SCHERMO</button>
+      <button id="commonLogout" class="btn-ghost danger" type="button">LOGOUT</button>
+      <p class="layout-status" id="layoutStatus" role="status"></p>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="section-head"><div>
+      <p class="eyebrow">// PARTI COMUNI TRASVERSALI</p>
+      <h3 id="commonCaseTitle">Caso attivo</h3>
+      <p class="muted">Sede unica e organizzata di cio' che attraversa tutti i moduli: multi-caso, entita', evidenze/allegati, note, timeline, grafo, catena di custodia, watchlist/allerte, correlazioni confermate e report. Stessi dati localStorage della dashboard, sincronizzati tra finestre: nessuna copia separata, nessuna migrazione nuova.</p>
+    </div></div>
+    <div class="v1-controls">
+      <div><label for="commonCaseSelect">Caso attivo</label><select id="commonCaseSelect"></select></div>
+      <div><label for="commonCaseStatus">Stato</label>
+        <select id="commonCaseStatus"><option value="aperto">Aperto</option><option value="in-verifica">In verifica</option><option value="sospeso">Sospeso</option><option value="chiuso">Chiuso</option></select></div>
+      <div class="v1-control-action"><button id="commonCaseSave" class="btn-primary btn-small" type="button">SALVA STATO</button></div>
+    </div>
+    <p class="muted" id="commonCaseMeta"></p>
+    <p class="form-error" id="commonError" role="alert"></p>
+    <p class="muted" id="commonStatus" role="status"></p>
+  </section>
+
+  <section class="common-counters" aria-label="Conteggi caso attivo">
+    <article class="panel counter"><strong id="cEvidence">0</strong><span>EVIDENZE</span></article>
+    <article class="panel counter"><strong id="cEntities">0</strong><span>ENTITA'</span></article>
+    <article class="panel counter"><strong id="cAttachments">0</strong><span>ALLEGATI (HASH)</span></article>
+    <article class="panel counter"><strong id="cAlerts">0</strong><span>ALLERTE NON LETTE</span></article>
+  </section>
+
+  <div class="common-grid">
+    <section class="panel span2" aria-labelledby="commonEvidenceTitle">
+      <div class="section-head"><div><p class="eyebrow">// EVIDENZE</p><h3 id="commonEvidenceTitle">Elementi salvati nel caso</h3></div></div>
+      <div id="commonEvidence" class="common-list"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="commonNotesTitle">
+      <div class="section-head"><div><p class="eyebrow">// NOTE</p><h3 id="commonNotesTitle">Note dell'analista</h3></div></div>
+      <label for="commonDescription">Descrizione / finalita'</label>
+      <textarea id="commonDescription" rows="3" placeholder="Finalita', base giuridica, perimetro…"></textarea>
+      <label for="commonNotes">Note</label>
+      <textarea id="commonNotes" rows="9" placeholder="Ipotesi da verificare, omonimi da separare, decisioni…"></textarea>
+      <div class="case-actions"><button id="commonNotesSave" class="btn-primary btn-small" type="button">SALVA NOTE</button></div>
+      <h4>Report / export</h4>
+      <div class="case-actions">
+        <button id="commonExportMd" class="btn-ghost" type="button">REPORT .MD</button>
+        <button id="commonExportJson" class="btn-ghost" type="button">BACKUP CASO .JSON</button>
+        <button id="commonPrint" class="btn-ghost" type="button">REPORT STAMPABILE</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="commonEntitiesTitle">
+      <div class="section-head"><div><p class="eyebrow">// ENTITA'</p><h3 id="commonEntitiesTitle">Entita' del caso</h3></div></div>
+      <div class="v1-controls v1-controls-entity">
+        <div><label for="commonEntityType">Tipo</label>
+          <select id="commonEntityType"><option value="persona-pubblica">Persona pubblica</option><option value="azienda">Azienda</option><option value="dominio">Dominio</option><option value="ip">IP</option><option value="luogo">Luogo</option><option value="oggetto">Oggetto</option><option value="altro">Altro</option></select></div>
+        <div><label for="commonEntityValue">Valore</label><input id="commonEntityValue" type="text" autocomplete="off" placeholder="Es. example.com"></div>
+        <div><label for="commonEntityNote">Nota</label><input id="commonEntityNote" type="text" autocomplete="off" placeholder="Ruolo nel caso"></div>
+        <div class="v1-control-action"><button id="commonEntityAdd" class="btn-ghost" type="button">AGGIUNGI</button></div>
+      </div>
+      <div id="commonEntities" class="common-list"></div>
+      <h4>Allegati registrati (solo hash)</h4>
+      <div id="commonAttachments" class="common-list"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="commonTimelineTitle">
+      <div class="section-head"><div><p class="eyebrow">// TIMELINE</p><h3 id="commonTimelineTitle">Linea del tempo del caso</h3></div></div>
+      <p class="muted">Evidenze, custodia, audit e allerte in ordine cronologico. Date di pubblicazione e raccolta restano distinte nelle schede.</p>
+      <div id="commonTimeline" class="common-timeline"></div>
+    </section>
+
+    <section class="panel span2 graph-panel" aria-labelledby="commonGraphTitle">
+      <div class="section-head"><div><p class="eyebrow">// GRAFO</p><h3 id="commonGraphTitle">Relazioni del caso</h3></div></div>
+      <canvas id="commonGraph" width="1400" height="620" aria-label="Grafo di entita' ed evidenze del caso attivo"></canvas>
+      <p class="muted">Nodi: caso, entita' ed evidenze. Collegamenti = appartenenza al caso o stessa ricerca: non prova di relazione reale.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="commonCustodyTitle">
+      <div class="section-head"><div><p class="eyebrow">// CUSTODIA</p><h3 id="commonCustodyTitle">Catena di custodia</h3></div></div>
+      <div class="case-actions">
+        <button id="commonCustodyVerify" class="btn-ghost" type="button">VERIFICA INTEGRITA'</button>
+        <span id="commonCustodyResult" role="status"></span>
+      </div>
+      <ul id="commonCustody" class="audit-list v1-custody common-timeline"></ul>
+      <h4>Audit ricerche (locale)</h4>
+      <ul id="commonAudit" class="audit-list common-timeline"></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="commonWatchTitle">
+      <div class="section-head"><div><p class="eyebrow">// WATCHLIST / ALLERTE</p><h3 id="commonWatchTitle">Monitoraggio trasversale</h3></div></div>
+      <p class="muted">Watchlist unificata e storico allerte (on-demand, nessun monitoraggio continuo su Render Free). Controlli e aggiunte restano nel pannello Allerte in dashboard.</p>
+      <div id="commonWatch" class="common-list"></div>
+      <h4>Allerte recenti</h4>
+      <div class="case-actions"><button id="commonAlertsSeen" class="btn-ghost" type="button">SEGNA ALLERTE COME LETTE</button></div>
+      <ul id="commonAlerts" class="audit-list common-timeline"></ul>
+    </section>
+
+    <section class="panel span2" aria-labelledby="commonCorrTitle">
+      <div class="section-head"><div><p class="eyebrow">// CORRELAZIONI</p><h3 id="commonCorrTitle">Decisioni manuali sulle correlazioni</h3></div></div>
+      <p class="muted">Conferme, scarti e note salvati dal pannello Correlazione in dashboard. Correlazione non e' identita' ne' prova.</p>
+      <div id="commonCorrelations" class="common-list"></div>
+    </section>
+  </div>
+
+  <footer class="footer"><p>ARGUS v1.3.0 · Parti comuni sincronizzate con la dashboard (localStorage + BroadcastChannel). Sul piano Free i dati del caso vivono in questo browser: il backup JSON e' la copia durevole.</p></footer>
+</main>
+<script src="/layout.js"></script>
+<script src="/common.js"></script>
+</body>
+</html>

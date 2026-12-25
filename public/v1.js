@@ -2182,6 +2182,12 @@ ${esc(reportHash || 'non calcolato: Web Crypto non disponibile in questo contest
     } catch (err) { log(`Sincronizzazione caso v1 fallita: ${cap(err && err.message, 200)}`); }
     log('Moduli v1.0 pronti: cyber, aziende, geo, casi, allerte, media, playbook, sicurezza.');
   }
+  window.addEventListener('argus:external-state', () => {
+    try {
+      casesState = null; alertsList = null; savedSignature = '';
+      loadCases(); syncCaseToApp(); renderCasesPanel(); renderAlertsPanel();
+    } catch { /* pannelli assenti */ }
+  });
   window.ARGUS_V1 = {
     init,
     refreshSecurity: () => refreshSecurity(),

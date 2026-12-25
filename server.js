@@ -25,7 +25,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const USER_AGENT = 'ARGUS-OSINT/1.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
 /* Configurazione runtime back office (precedenza su env, vedi lib/backoffice.js).
@@ -3348,6 +3348,23 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       const pagePath = path.join(PUBLIC_DIR, 'backoffice.html');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(pagePath).pipe(res);
+    }
+
+    // Pagina dedicata Parti comuni (v1.3): dietro login per ogni ruolo,
+    // deep link/refresh dal server; /common.html canonizza su /common.
+    if ((pathname === '/common' || pathname === '/common/' || pathname === '/common.html') && req.method === 'GET') {
+      const user = sessionUser(req);
+      if (!user) {
+        res.writeHead(302, { Location: '/?next=%2Fcommon', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      if (pathname !== '/common') {
+        res.writeHead(302, { Location: '/common', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      const pagePath = path.join(PUBLIC_DIR, 'common.html');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return fs.createReadStream(pagePath).pipe(res);
     }

@@ -1,7 +1,7 @@
 {
   "name": "argus-osint",
-  "version": "1.2.1",
-  "description": "ARGUS v1.2.1 OSINT lecito e verificabile in stile HUD Stark: barra Omni in linguaggio naturale, manuale PDF, back office admin in pagina separata da ruota dentata (chiavi API, utenti, database PostgreSQL/MySQL), cyber/aziende/geo intelligence, casi con catena di custodia, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
+  "version": "1.3.0",
+  "description": "ARGUS v1.3.0 OSINT lecito e verificabile in stile HUD Stark: pagina Parti comuni dedicata (caso, entita', evidenze, timeline, grafo, custodia, watchlist, report sincronizzati), layout ultrawide 49 pollici 32:9 e multi-schermo con pulsanti dedicati, barra Omni, manuale PDF, back office admin, cyber/aziende/geo intelligence, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
   "main": "server.js",
   "license": "MIT",
   "author": "Christian Saurini",
@@ -26,9 +26,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "check": "node --check server.js && node --check lib/auth.js && node --check lib/v1-connectors.js && node --check lib/backoffice.js && node --check lib/omni.js && node --check lib/database.js && node --check scripts/hash-password.js && node --check scripts/build-manual.js && node --check public/app.js && node --check public/v1.js && node --check public/backoffice.js && node --check public/omni.js && node --check public/image-privacy.js && node --check test/smoke.js && node --check test/auth-smoke.js && node --check test/v1-connectors-smoke.js && node --check test/v12-smoke.js",
+    "check": "node --check server.js && node --check lib/auth.js && node --check lib/v1-connectors.js && node --check lib/backoffice.js && node --check lib/omni.js && node --check lib/database.js && node --check scripts/hash-password.js && node --check scripts/build-manual.js && node --check public/app.js && node --check public/v1.js && node --check public/backoffice.js && node --check public/omni.js && node --check public/layout.js && node --check public/common.js && node --check public/image-privacy.js && node --check test/smoke.js && node --check test/auth-smoke.js && node --check test/v1-connectors-smoke.js && node --check test/v12-smoke.js && node --check test/v13-smoke.js",
     "start": "node server.js",
-    "test": "node test/smoke.js && node test/auth-smoke.js && node test/v1-connectors-smoke.js && node test/v12-smoke.js",
+    "test": "node test/smoke.js && node test/auth-smoke.js && node test/v1-connectors-smoke.js && node test/v12-smoke.js && node test/v13-smoke.js",
     "build-manual": "node scripts/build-manual.js"
   },
   "dependencies": {
