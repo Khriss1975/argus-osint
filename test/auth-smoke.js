@@ -383,7 +383,9 @@ test('sessioni: roundtrip e campi payload', () => {
 test('sessioni: manomissione, secret sbagliato, scadenza, ruolo invalido', () => {
   const token = makeSession({ username: 'mario', role: 'analyst' }, SESSION_SECRET, 60000);
   const [body, sig] = token.split('.');
-  const tamperedSig = `${body}.${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`;
+  // Manometti il primo carattere: l'ultimo carattere base64url puo' contenere
+  // bit di padding e decodificare nella stessa firma (test instabile).
+  const tamperedSig = `${body}.${sig.startsWith('A') ? 'B' : 'A'}${sig.slice(1)}`;
   assert.strictEqual(verifySession(tamperedSig, SESSION_SECRET), null);
   const forgedBody = Buffer.from(
     JSON.stringify({ sub: 'mario', role: 'admin', iat: Date.now(), exp: Date.now() + 60000, n: 'abcdefgh1234' }),
