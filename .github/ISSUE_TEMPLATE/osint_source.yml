@@ -1,0 +1,43 @@
+name: Nuova fonte OSINT
+description: Proponi una fonte pubblica o ufficiale da integrare
+title: "[Fonte OSINT] "
+labels: ["source", "enhancement"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Nome della fonte
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: URL ufficiale / documentazione API
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Dati restituiti
+      description: Campi, copertura, aggiornamento, esempi sintetici.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Accesso e termini
+      description: Chiave richiesta, gratuita/a pagamento, rate limit, licenza, termini d'uso, attribuzione richiesta.
+    validations:
+      required: true
+  - type: textarea
+    id: legality
+    attributes:
+      label: Perché è lecita per ARGUS
+      description: Spiega perché non comporta dati privati, fughe, scraping vietato o aggiramento di protezioni.
+    validations:
+      required: true
+  - type: textarea
+    id: confidence
+    attributes:
+      label: Confidenza ed errori
+      description: Come distinguere fatto, inferenza e pivot? Cosa mostrare senza chiave o in caso di limite/errore?

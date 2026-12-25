@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Vulnerabilità di sicurezza
+    url: https://github.com/Khriss1975/argus-osint/security/policy
+    about: Leggi la policy e usa la segnalazione privata, senza dettagli sfruttabili in pubblico.

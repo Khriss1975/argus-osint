@@ -1,0 +1,43 @@
+name: Bug report
+description: Segnala un malfunzionamento riproducibile
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Non includere password, chiavi API, credenziali, dati personali o contenuti di casi reali.
+  - type: input
+    id: version
+    attributes:
+      label: Versione / commit
+      placeholder: "1.2.1 / e7b9f3e"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Descrizione
+      description: Cosa succede e cosa ti aspettavi?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passi per riprodurre
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Ambiente
+      description: Sistema operativo, browser, Node.js, hosting/self-hosted, database collegato sì/no.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log o screenshot ripuliti
+      description: Rimuovi segreti e dati personali prima di allegare qualsiasi cosa.

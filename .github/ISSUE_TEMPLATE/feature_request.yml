@@ -1,0 +1,32 @@
+name: Feature request
+description: Proponi una funzione nel perimetro lecito di ARGUS
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fuori perimetro: doxxing, fughe di dati, profili privati, riconoscimento facciale identificativo, scraping contro i termini, scansioni intrusive.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o bisogno
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      description: Come dovrebbe funzionare nell'interfaccia e quali evidenze dovrebbe mostrare?
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Fonti pubbliche/ufficiali coinvolte
+      description: URL, documentazione API, termini, chiave richiesta e rate limit.
+  - type: textarea
+    id: limits
+    attributes:
+      label: Limiti e rischi
+      description: Privacy, falsi positivi, costi, chiavi, persistenza, sicurezza.
