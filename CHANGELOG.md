@@ -4,6 +4,8 @@ Tutte le modifiche rilevanti di A.R.G.U.S. sono documentate qui.
 
 ## [1.3.1] - 2026-12-26
 
+- Bug & stability fix: ricontrollo completo ricerche verificato online (demo libera, fonti parallele, notizie RSS, RDAP pivot, tile CARTO).
+
 - Ricontrollo completo ricerche: demo con ricerche pubbliche libere (rate limit, mutazioni/back office sempre bloccati) invece dei soli esempi guidati.
 - Fonti in parallelo e timeout ridotti (GDELT 8s, deep/Common Crawl paralleli): ricerche nome/azienda/oggetto/notizie/deep molto piu rapide, niente timeout UI.
 - Notizie: feed RSS Google News in parallelo a GDELT e fallback dashboard Google News Italia.
