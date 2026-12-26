@@ -451,7 +451,7 @@ async function rssNews(keywords = '', max = 14) {
         const pub = xmlField(block, 'pubDate');
         items.push(result({
           title, kind: 'fact', source: `RSS ${name}`, sourceUrl: link,
-          confidence: 75,
+          confidence: 60,
           confidenceReason: 'Titolo da feed RSS ufficiale della testata: il contenuto va letto alla fonte.',
           description: xmlField(block, 'description').slice(0, 280),
           publishedAt: pub && !Number.isNaN(Date.parse(pub)) ? new Date(pub).toISOString() : null,
@@ -490,7 +490,11 @@ async function wikidataSearch(query) {
   }));
 }
 function stripHtml(s) {
-  return String(s).replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  // Decodifica entita (Google News RSS: descrizione con HTML escapato) e poi rimuove tag.
+  return String(s)
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function nominatimSearch(query) {
