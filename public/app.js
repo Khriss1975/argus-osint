@@ -307,8 +307,8 @@ function initMap() {
   }
   $('#mapFallback').hidden = true;
   map = L.map('map', { worldCopyJump: true }).setView([28, 12], 2);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18, attribution: '&copy; OpenStreetMap contributors',
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd',
+    maxZoom: 18, attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
   }).addTo(map);
   mapLayer = L.layerGroup().addTo(map);
   searchLayer = L.layerGroup().addTo(map);
@@ -391,7 +391,7 @@ async function performSearch(query, type) {
   $('#searchError').textContent = '';
   log(`Scansione avviata: "${query}" (tipo richiesto: ${type})`);
   try {
-    const data = await api('/api/search', { method: 'POST', body: JSON.stringify({ query, type }) });
+    const data = await api('/api/search', { method: 'POST', body: JSON.stringify({ query, type }), timeoutMs: 90000 });
     lastSearch = data;
     audit.unshift({ at: new Date().toISOString(), query, type: data.type, results: data.results.length });
     audit = audit.slice(0, 100); store.set('osint.audit', audit);

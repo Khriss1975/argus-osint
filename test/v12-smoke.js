@@ -222,7 +222,7 @@ async function testHttp() {
     // back office state + CSRF obbligatorio
     r = await call('/api/backoffice/state', { cookie: adminCookie });
     assert.equal(r.res.status, 200);
-    assert.equal(r.data.version, '1.3.0');
+    assert.equal(r.data.version, '1.3.1');
     assert.ok(r.data.keys.length >= 15);
     assert.ok(r.data.database, 'stato database presente');
     r = await call('/api/backoffice/keys/set', {

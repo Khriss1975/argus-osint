@@ -1,5 +1,5 @@
 # A.R.G.U.S. — Manuale d'istruzioni
-## Advanced Research & Global Understanding System · Versione 1.3.0 · 25 dicembre 2026
+## Advanced Research & Global Understanding System · Versione 1.3.1 · 25 dicembre 2026
 
 Workstation OSINT lecita e verificabile. Solo fonti pubbliche, ufficiali o autorizzate. Ogni scheda dichiara fonte, data di raccolta, tipo (fatto, inferenza o pivot) e confidenza con motivo.
 

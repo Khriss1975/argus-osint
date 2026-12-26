@@ -1,7 +1,7 @@
 {
   "name": "argus-osint",
-  "version": "1.3.0",
-  "description": "ARGUS v1.3.0 OSINT lecito e verificabile in stile HUD Stark: demo pubblica sola lettura, Docker/GHCR e CI con screenshot, pagina Parti comuni, layout ultrawide 49 pollici e multi-schermo, barra Omni, manuale PDF, back office admin, cyber/aziende/geo intelligence, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
+  "version": "1.3.1",
+  "description": "ARGUS v1.3.1 OSINT lecito e verificabile in stile HUD Stark: demo pubblica sola lettura, Docker/GHCR e CI con screenshot, pagina Parti comuni, layout ultrawide 49 pollici e multi-schermo, barra Omni, manuale PDF, back office admin, cyber/aziende/geo intelligence, esposizione difensiva, social pubblico e IA locale da fonti pubbliche/ufficiali.",
   "main": "server.js",
   "license": "MIT",
   "author": "Christian Saurini",

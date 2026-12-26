@@ -32,7 +32,9 @@ async function call(port, method, pathname, body, headers = {}) {
 async function main() {
   // Unita demo
   assert.strictEqual(demo.demoSearchAllowed('example.com', 'domain'), true);
-  assert.strictEqual(demo.demoSearchAllowed('persona privata', 'name'), false);
+  assert.strictEqual(demo.demoSearchAllowed('Albert Einstein', 'name'), true, 'v1.3.1: ricerche pubbliche libere in demo');
+  assert.strictEqual(demo.demoSearchAllowed('x', 'name'), false, 'query troppo corta rifiutata');
+  assert.strictEqual(demo.demoSearchAllowed('example.com', 'tipo-inventato'), false);
   assert.strictEqual(demo.demoApiAllowed('GET', '/api/backoffice/state'), false);
   assert.strictEqual(demo.demoApiAllowed('POST', '/api/backoffice/keys/set'), false);
   assert.strictEqual(demo.demoApiAllowed('POST', '/api/search'), true);
@@ -83,7 +85,7 @@ async function main() {
   try {
     const health = await waitHealth(demoPort);
     assert.strictEqual(health.demo, true);
-    assert.strictEqual(health.version, '1.3.0');
+    assert.strictEqual(health.version, '1.3.1');
 
     const session = await call(demoPort, 'GET', '/api/session');
     assert.strictEqual(session.status, 200);
@@ -114,9 +116,9 @@ async function main() {
       assert.strictEqual(r.status, 403, `${method} ${pathname} deve essere 403 in demo, ottenuto ${r.status}`);
     }
 
-    const blockedSearch = await call(demoPort, 'POST', '/api/search', { query: 'persona privata', type: 'name' });
-    assert.strictEqual(blockedSearch.status, 403);
-    assert.ok(Array.isArray(blockedSearch.data.examples));
+    const freeSearch = await call(demoPort, 'POST', '/api/search', { query: 'ZZ999ZZ', type: 'plate' });
+    assert.strictEqual(freeSearch.status, 200, 'v1.3.1: ricerca arbitraria pubblica consentita in demo');
+    assert.ok(freeSearch.data.results.length > 0);
 
     const omniMutate = await call(demoPort, 'POST', '/api/omni/execute', {
       confirmed: true,

@@ -1,5 +1,5 @@
 'use strict';
-/* Smoke v1.3.0: pagina Parti comuni protetta, layout ultrawide/multi-schermo,
+/* Smoke v1.3.1: pagina Parti comuni protetta, layout ultrawide/multi-schermo,
    comandi Omni dedicati. Nessun segreto reale: password di test locale. */
 process.env.APP_PASSWORD = process.env.APP_PASSWORD || 'password-test-v13-lunga';
 const assert = require('node:assert');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const omni = require('../lib/omni');
 const app = require('../server');
 
-assert.equal(app.VERSION, '1.3.0');
+assert.equal(app.VERSION, '1.3.1');
 assert.equal(omni.parseCommand('apri parti comuni').actions[0].params.panel, 'common');
 assert.equal(omni.parseCommand('layout ultrawide').actions[0].params.panel, 'ultrawide');
 assert.equal(omni.parseCommand('multi schermo').actions[0].params.panel, 'multiscreen');
@@ -42,7 +42,7 @@ async function main() {
   const base = `http://127.0.0.1:${app.server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.version, '1.3.0');
+    assert.equal(health.version, '1.3.1');
     const anon = await fetch(`${base}/common`, { redirect: 'manual' });
     assert.equal(anon.status, 302, 'common senza login -> redirect');
     assert.ok((anon.headers.get('location') || '').includes('next=%2Fcommon'));

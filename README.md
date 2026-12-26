@@ -4,7 +4,7 @@
 
 > Argo, il gigante dai cento occhi che non dorme mai: quando alcuni occhi si chiudono, gli altri restano aperti.
 
-Workstation OSINT **lecita e verificabile** v1.3.0 con interfaccia HUD olografica ciano/oro (nucleo luminoso astratto, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
+Workstation OSINT **lecita e verificabile** v1.3.1 con interfaccia HUD olografica ciano/oro (nucleo luminoso astratto, anelli HUD, particelle orbitali, radar): notizie ed eventi dal mondo, ricerca unificata su nome, azienda, telefono, indirizzo, targa, dominio, email, IP, username, oggetto, notizie, **deep web** e **dark web in modalità sicura**, **webcam pubbliche lecite** intrecciate con posizioni note e notizie, **difesa IP con IDS/IPS preliminare**, **esposizione lecita difensiva** (violazioni email/dominio, password k-anonymity, igiene DNS anti-spoofing, watchlist menzioni, checklist opt-out), **social pubblico con correlazione a evidenze**, **immagini & privacy locale** (oscuramento volti, EXIF, hash duplicati), più **collegamento a un'IA locale** (LM Studio, MLX, Ollama) — solo da **fonti pubbliche, ufficiali o autorizzate**, con fonte, data di raccolta, tipo (fatto / inferenza / pivot) e confidenza dichiarata per ogni scheda.
 
 > Non è uno strumento di doxxing. Il titolare privato di un numero di telefono o di una targa **non** viene ricavato: per la targa il percorso è la visura PRA ufficiale a pagamento, caso per caso; per il telefono solo analisi formale e presenze pubbliche. Niente fughe dati, profili privati, aggiramento di login/paywall/CAPTCHA, riconoscimento facciale o scraping selvaggio.
 
@@ -19,7 +19,7 @@ Repository: https://github.com/Khriss1975/argus-osint
 
 ## Demo pubblica sola lettura (v1.3)
 
-Modalità vetrina con `ARGUS_DEMO=1`, pensata per un **servizio separato** (in `render.yaml`: `argus-osint-demo`, Render Free): accesso senza password come osservatore demo, banner evidente «DEMO — dati di esempio, sola lettura», caso interamente fittizio precaricato, ricerche limitate a esempi guidati su fonti pubbliche, rate limit stretto anti-abuso. Back office, utenti, chiavi API, database, IA proxy e ogni mutazione sono bloccati **server-side** (403), anche via barra Omni; nessuna chiave API reale viene usata o esposta in demo. Il servizio vero resta protetto da password e non va mai avviato con `ARGUS_DEMO=1`.
+Modalità vetrina con `ARGUS_DEMO=1`, pensata per un **servizio separato** (in `render.yaml`: `argus-osint-demo`, Render Free): accesso senza password come osservatore demo, banner evidente «DEMO — dati di esempio, sola lettura», caso interamente fittizio precaricato, ricerche pubbliche libere su fonti pubbliche con rate limit anti-abuso. Back office, utenti, chiavi API, database, IA proxy e ogni mutazione sono bloccati **server-side** (403), anche via barra Omni; nessuna chiave API reale viene usata o esposta in demo. Il servizio vero resta protetto da password e non va mai avviato con `ARGUS_DEMO=1`.
 
 **Demo online:** https://argus-osint-demo.onrender.com (Render Free: al primo accesso può impiegare circa un minuto a svegliarsi).
 
@@ -275,7 +275,7 @@ Il dato pubblico resta dato personale (GDPR): prima di cercare una persona regis
 - TOTP per-utente con store utenti vero, se ARGUS verrà condiviso oltre il singolo amministratore.
 
 
-## ARGUS v1.3.0 — Demo pubblica, Docker/GHCR, CI con screenshot, Parti comuni, ultrawide 49" e multi-schermo
+## ARGUS v1.3.1 — Demo pubblica, Docker/GHCR, CI con screenshot, Parti comuni, ultrawide 49" e multi-schermo
 
 ### Pagina Parti comuni (`/common`)
 Pulsante **PARTI COMUNI** in topbar (o Omni: `apri parti comuni`). Pagina separata dietro login, deep link/refresh dal server, ritorno alla dashboard. Sede completa delle parti trasversali: caso attivo/multi-caso, entita', evidenze e allegati (solo hash), note, timeline del caso, grafo, catena di custodia con verifica, watchlist/allerte, decisioni manuali sulle correlazioni, report Markdown/JSON/stampabile. Stesse chiavi localStorage della dashboard (`argus.cases.v1`, `osint.*`, watchlist/allerte): sincronizzazione tra finestre via eventi storage + BroadcastChannel, nessuna copia parallela. In dashboard restano gli accessi rapidi esistenti (pannello caso, grafo, casi/allerte v1) per non rompere i flussi di salvataggio dalle schede.

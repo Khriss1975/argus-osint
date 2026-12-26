@@ -26,7 +26,7 @@ const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = authLib.sessionTtlMs(process.env);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const DEMO_MODE = process.env.ARGUS_DEMO === '1';
 const USER_AGENT = 'ARGUS-OSINT/1.2 (uso personale; fonti pubbliche; contatto: amministratore del servizio)';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER);
@@ -386,7 +386,7 @@ function searchPivots(query, extra = []) {
 async function gdeltNews(query, max = 12) {
   const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${enc(query)}&mode=ArtList&maxrecords=${max}&format=json&sort=datedesc&timespan=7d`;
   // Niente retry sui 429: GDELT limita per IP e va rispettato (cache 5 min).
-  const data = await cachedJson(url, { timeoutMs: 25000 });
+  const data = await cachedJson(url, { timeoutMs: 8000 });
   const articles = Array.isArray(data.articles) ? data.articles : [];
   return articles.map((a) => result({
     title: a.title || '(senza titolo)', kind: 'fact', source: `GDELT / ${a.domain || 'fonte sconosciuta'}`,
@@ -407,6 +407,7 @@ function parseGdeltDate(s) {
 
 /* Fallback notizie: feed RSS pubblici quando GDELT limita (429) o e' lento. */
 const RSS_FEEDS = [
+  ['Google News Italia', 'https://news.google.com/rss?hl=it&gl=IT&ceid=IT:it'],
   ['ANSA', 'https://www.ansa.it/sito/ansait_rss.xml'],
   ['BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml'],
   ['BBC Technology', 'https://feeds.bbci.co.uk/news/technology/rss.xml'],
@@ -435,7 +436,10 @@ function xmlField(block, tag) {
 async function rssNews(keywords = '', max = 14) {
   const terms = keywords.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
   const items = [];
-  for (const [name, url] of RSS_FEEDS) {
+  const feeds = keywords.trim()
+    ? [['Google News', `https://news.google.com/rss/search?q=${enc(keywords)}&hl=it&gl=IT&ceid=IT:it`], ...RSS_FEEDS]
+    : RSS_FEEDS;
+  await Promise.all(feeds.map(async ([name, url]) => {
     try {
       const xml = await cachedText(url);
       for (const block of xml.split(/<item[\s>]/i).slice(1)) {
@@ -443,7 +447,7 @@ async function rssNews(keywords = '', max = 14) {
         const link = xmlField(block, 'link');
         if (!title || !link) continue;
         const hay = `${title} ${xmlField(block, 'description')}`.toLowerCase();
-        if (terms.length && !terms.some((t) => hay.includes(t))) continue;
+        if (name !== 'Google News' && terms.length && !terms.some((t) => hay.includes(t))) continue;
         const pub = xmlField(block, 'pubDate');
         items.push(result({
           title, kind: 'fact', source: `RSS ${name}`, sourceUrl: link,
@@ -454,7 +458,7 @@ async function rssNews(keywords = '', max = 14) {
         }));
       }
     } catch { /* un feed giu' non blocca gli altri */ }
-  }
+  }));
   items.sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
   return items.slice(0, max);
 }
@@ -683,7 +687,7 @@ function mapArchiveDocs(docs) {
 }
 async function internetArchiveSearch(query) {
   const url = `https://archive.org/advancedsearch.php?q=${enc(query)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=date&fl[]=mediatype&rows=8&page=1&output=json`;
-  const data = await cachedJson(url, { timeoutMs: 15000 });
+  const data = await cachedJson(url, { timeoutMs: 10000 });
   return mapArchiveDocs(data && data.response && data.response.docs);
 }
 function mapOpenAlexWorks(works) {
@@ -704,7 +708,7 @@ function mapOpenAlexWorks(works) {
 }
 async function openAlexSearch(query) {
   const key = OPENALEX_API_KEY() ? `&api_key=${enc(OPENALEX_API_KEY())}` : '';
-  const data = await cachedJson(`https://api.openalex.org/works?search=${enc(query)}&per-page=6${key}`, { timeoutMs: 15000 });
+  const data = await cachedJson(`https://api.openalex.org/works?search=${enc(query)}&per-page=6${key}`, { timeoutMs: 10000 });
   return mapOpenAlexWorks(data && data.results);
 }
 function mapCrossrefItems(items) {
@@ -724,7 +728,7 @@ function mapCrossrefItems(items) {
   });
 }
 async function crossrefSearch(query) {
-  const data = await cachedJson(`https://api.crossref.org/works?query.bibliographic=${enc(query)}&rows=6&select=DOI,title,URL,type,issued,container-title,publisher`, { timeoutMs: 15000 });
+  const data = await cachedJson(`https://api.crossref.org/works?query.bibliographic=${enc(query)}&rows=6&select=DOI,title,URL,type,issued,container-title,publisher`, { timeoutMs: 10000 });
   return mapCrossrefItems(data && data.message && data.message.items);
 }
 function mapCommonCrawlRows(rows, indexName) {
@@ -749,25 +753,23 @@ async function commonCrawlSearch(query) {
       description: 'Ripeti la ricerca deep con un dominio (es. example.com) per vedere le catture archiviate.',
     })];
   }
-  const indexes = await cachedJson('https://index.commoncrawl.org/collinfo.json', { timeoutMs: 15000 });
+  const indexes = await cachedJson('https://index.commoncrawl.org/collinfo.json', { timeoutMs: 10000 });
   const candidates = (Array.isArray(indexes) ? indexes : []).filter((i) => i && i.id).slice(0, 2);
   if (!candidates.length) throw new Error('elenco indici Common Crawl vuoto');
   // Query esatta sul dominio (la wildcard su domini enormi va in timeout) e
   // fallback sull'indice precedente: il servizio risponde spesso 504 a tratti.
   let text = ''; let usedIndex = candidates[0].id; let lastErr = null;
-  outer:
-  for (const index of candidates) {
-    for (const target of [domain, `www.${domain}`]) {
-      const url = `https://index.commoncrawl.org/${enc(index.id)}-index?url=${enc(target)}&output=json&limit=25`;
-      try {
-        text = await cachedText(url, { timeoutMs: 15000 });
-        usedIndex = index.id;
-        if (text.trim()) break outer;
-      } catch (err) {
-        lastErr = err;
-        if (/HTTP 404/.test(String(err.message))) continue;
-      }
-    }
+  // v1.3.1: tentativi in parallelo con timeout breve: prima sequenziali fino
+  // a ~40s, oltre il timeout UI (percezione: ricerca senza risultati).
+  const attempts = [];
+  for (const index of candidates) for (const target of [domain, `www.${domain}`]) {
+    attempts.push(cachedText(`https://index.commoncrawl.org/${enc(index.id)}-index?url=${enc(target)}&output=json&limit=25`, { timeoutMs: 7000 })
+      .then((t) => ({ t, id: index.id })));
+  }
+  const settled = await Promise.allSettled(attempts);
+  for (const r of settled) {
+    if (r.status === 'fulfilled' && r.value.t.trim()) { text = r.value.t; usedIndex = r.value.id; break; }
+    if (r.status === 'rejected') lastErr = r.reason;
   }
   if (!text.trim() && lastErr && !/HTTP 404/.test(String(lastErr.message))) throw lastErr;
   const rows = text.split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
@@ -2444,6 +2446,7 @@ async function runSearch(query, requestedType) {
   let normalized = query.trim();
   let summary = '';
 
+  async function steps(list) { await Promise.all(list.map(([n, f]) => step(n, f))); }
   async function step(name, fn) {
     try {
       const items = await fn();
@@ -2518,9 +2521,9 @@ async function runSearch(query, requestedType) {
     }
     results.push(...searchPivots(normalized, hibpPivots().map((p) => [p.label, p.url])));
   } else if (type === 'news') {
-    summary = 'Notizie da GDELT (ultimi 7 giorni) con fallback RSS delle testate se GDELT limita le richieste.';
-    await step('GDELT', () => gdeltNews(query));
-    if (!results.length) await step('RSS testate (fallback)', () => rssNews(query));
+    summary = 'Notizie da GDELT e feed RSS pubblici in parallelo: se una fonte limita o e lenta, le altre rispondono.';
+    await steps([['GDELT', () => gdeltNews(query)], ['RSS notizie', () => rssNews(query)]]);
+    { const seen=new Set(); for(let i=results.length-1;i>=0;i--){const k=results[i].sourceUrl||results[i].title; if(seen.has(k)) results.splice(i,1); else seen.add(k);} }
     if (!results.length) results.push(...searchPivots(query, [
       ['Google News', `https://news.google.com/search?q=${enc(query)}&hl=it&gl=IT`],
     ]));
@@ -2541,8 +2544,10 @@ async function runSearch(query, requestedType) {
     if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(domain)) {
       connectors.push({ name: 'Validazione dominio', status: 'error', detail: `"${domain}" non e' un dominio valido` });
     } else {
-      await step('DNS', () => dnsRecords(domain));
-      await step('RDAP', () => rdap('domain', domain));
+      await steps([['DNS', () => dnsRecords(domain)], ['RDAP', async () => {
+        try { return await rdap('domain', domain); } catch (e) {
+          return [result({ title: `RDAP ${domain}: registro non raggiungibile da questo server`, kind:'inference', source:'RDAP (registro ufficiale)', sourceUrl:`https://rdap.org/domain/${enc(domain)}`, confidence:30, confidenceReason:`Il registro ha rifiutato o non ha risposto (${String(e.message||e)}): alcuni registri bloccano i server cloud. Apri il pivot RDAP dal browser.`, description:'DNS e certificati pubblici restano verificati nelle altre schede.', meta:{domain} })];
+        } }]]);
     }
     results.push(...searchPivots(domain, [
       ['Certificati pubblici (crt.sh)', `https://crt.sh/?q=${enc(`%.${domain}`)}`],
@@ -2550,9 +2555,7 @@ async function runSearch(query, requestedType) {
     ]));
   } else if (type === 'ip') {
     summary = `Registro di assegnazione e rete (ASN/prefisso) per ${query}. La geolocalizzazione IP e' approssimativa e non identifica una persona.`;
-    await step('RDAP', () => rdap('ip', query.trim()));
-    await step('RIPEstat', () => ripeStat(query.trim()));
-    await step('Difesa IP (IDS preliminare)', async () => {
+    await steps([['RDAP', () => rdap('ip', query.trim())], ['RIPEstat', () => ripeStat(query.trim())], ['Difesa IP (IDS preliminare)', async () => {
       const d = await analyzeIpDefense(query.trim());
       const cards = [result({
         title: `Rischio IP preliminare: ${d.risk.score}/100 (${d.risk.level})`,
@@ -2596,7 +2599,7 @@ async function runSearch(query, requestedType) {
         }));
       }
       return cards;
-    });
+    }]]);
     results.push(...searchPivots(query.trim(), [
       ['RIPEstat', `https://stat.ripe.net/${enc(query.trim())}`],
       ['Shodan InternetDB', `https://internetdb.shodan.io/${enc(query.trim())}`],
@@ -2664,10 +2667,7 @@ async function runSearch(query, requestedType) {
     limits.push('Username uguali su piattaforme diverse possono appartenere a persone diverse.');
   } else if (type === 'deep') {
     summary = 'Deep web lecito: archivi, pubblicazioni e crawl pubblici non indicizzati dai motori generalisti.';
-    await step('Internet Archive', () => internetArchiveSearch(query));
-    await step('OpenAlex', () => openAlexSearch(query));
-    await step('Crossref', () => crossrefSearch(query));
-    await step('Common Crawl', () => commonCrawlSearch(query));
+    await steps([['Internet Archive', () => internetArchiveSearch(query)], ['OpenAlex', () => openAlexSearch(query)], ['Crossref', () => crossrefSearch(query)], ['Common Crawl', () => commonCrawlSearch(query)]]);
     results.push(...searchPivots(query, [
       ['EUR-Lex (diritto UE)', `https://eur-lex.europa.eu/search.html?qid=&text=${enc(query)}`],
       ['Registro Imprese / InfoCamere', 'https://www.registroimprese.it/'],
@@ -2688,9 +2688,7 @@ async function runSearch(query, requestedType) {
     // name | company | object
     const labels = { name: 'persona (fonti pubbliche/professionali)', company: 'azienda', object: 'oggetto/seriale' };
     summary = `Ricerca ${labels[type] || type}: entita' pubbliche, notizie recenti e pivot mirati.`;
-    await step('Wikipedia', () => wikipediaSearch(query));
-    await step('Wikidata', () => wikidataSearch(query));
-    await step('GDELT', () => gdeltNews(`"${query.replace(/"/g, '')}"`, 8));
+    await steps([['Wikipedia', () => wikipediaSearch(query)], ['Wikidata', () => wikidataSearch(query)], ['GDELT', () => gdeltNews(`"${query.replace(/"/g, '')}"`, 8)], ['RSS notizie', () => rssNews(query, 6)]]);
     const extra = type === 'company'
       ? [
         ['Registro Imprese / InfoCamere', 'https://www.registroimprese.it/'],
@@ -3342,7 +3340,7 @@ const server = http.createServer(async (req, res) => {
         const type = allowed.includes(body.type) ? body.type : 'auto';
         if (DEMO_MODE && !demoLib.demoSearchAllowed(query, type)) {
           return sendJson(res, 403, {
-            error: 'DEMO: ricerca limitata agli esempi guidati.',
+            error: 'DEMO: query non valida (2-200 caratteri). Le ricerche pubbliche sono libere in demo, con rate limit.',
             examples: demoLib.DEMO_SEARCHES,
           });
         }

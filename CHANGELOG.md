@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti di A.R.G.U.S. sono documentate qui.
 
+## [1.3.1] - 2026-12-26
+
+- Ricontrollo completo ricerche: demo con ricerche pubbliche libere (rate limit, mutazioni/back office sempre bloccati) invece dei soli esempi guidati.
+- Fonti in parallelo e timeout ridotti (GDELT 8s, deep/Common Crawl paralleli): ricerche nome/azienda/oggetto/notizie/deep molto piu rapide, niente timeout UI.
+- Notizie: feed RSS Google News in parallelo a GDELT e fallback dashboard Google News Italia.
+- RDAP: se il registro rifiuta il server (es. .org 403), scheda esplicativa con pivot invece di errore secco.
+- Mappa: tile CARTO basemaps con attribuzione OSM/CARTO (tile.openstreetmap.org rispondeva 403 dai cloud).
+
 ## [1.3.0] - 2026-12-25
 
 - Demo pubblica sola lettura (`ARGUS_DEMO=1`, servizio Render separato `argus-osint-demo` predisposto): banner demo, caso fittizio, ricerche guidate, mutazioni/back office/chiavi bloccati server-side, rate limit stretto.
