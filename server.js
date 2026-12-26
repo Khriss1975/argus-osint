@@ -493,7 +493,7 @@ function stripHtml(s) {
   // Decodifica entita (Google News RSS: descrizione con HTML escapato) e poi rimuove tag.
   return String(s)
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
     .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
